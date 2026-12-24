@@ -294,10 +294,19 @@ len <- length(v1)
 out <- numeric(len)
 nrmfun <- function(x) sqrt(sum(x^2))
 cpfun <- function(x, y) sum(x * y)
+if (!is.null(dim(v1)) && !is.null(dim(v2)) && !identical(dim(v1), dim(v2)))
+	stop("'v1' and 'v2' must have the same dimensions (datasets x components).")
 for (i in 1:len) {
+	if (length(v1[[i]]) != length(v2[[i]]) || 
+		any(sapply(v1[[i]], length) != sapply(v2[[i]], length)))
+		stop("The rank-1 tensors in 'v1' and 'v2' must have the same dimensions.")
 	nrm1 <- prod(sapply(v1[[i]], nrmfun))
 	nrm2 <- prod(sapply(v2[[i]], nrmfun))
-	if (nrm1 == 0 || nrm2 == 0) next
+	## The distance is not defined if a tensor is zero
+	if (nrm1 == 0 || nrm2 == 0) {
+		out[i] <- NA
+		next
+	}
 	cp12 <- prod(mapply(cpfun, v1[[i]], v2[[i]]))
 	out[i] <- 1 - (cp12 / nrm1 / nrm2)
 }
@@ -313,18 +322,20 @@ out
 # taking sign into account
 ###########################
 
+# For each component, the canonical tensors of all datasets change sign 
+# together. The sign is decided from the datasets where both tensors are 
+# nonzero. The same rule applies whether the tensors are given as a list 
+# (single component) or as a matrix of lists (datasets x components).
+
 cosine.dist.mod <- function(v1, v2)
 {
 distance <- cosine.dist(v1, v2)
-if (is.matrix(distance)) {
-	idx <- which(colMeans(distance) > 1)
-	if (length(idx) > 0) 
-		distance[,idx] <- 2 - distance[,idx]
-} else {
-	idx <- which(distance > 1)
-	if (length(idx) > 0) 
-		distance[idx] <- 2 - distance[idx]
-}
+shape <- dim(distance)
+if (is.null(shape)) dim(distance) <- c(length(distance), 1L)
+idx <- which(colMeans(distance, na.rm = TRUE) > 1)
+if (length(idx) > 0) 
+	distance[,idx] <- 2 - distance[,idx]
+dim(distance) <- shape
 distance
 }
 
@@ -340,19 +351,23 @@ if (!is.matrix(v1)) dim(v1) <- c(length(v1), 1)
 if (!is.matrix(v2)) dim(v2) <- c(length(v2), 1)
 v1 <- scale.v(v1, check.args = FALSE)
 v2 <- scale.v(v2, check.args = FALSE)
+if (nrow(v1) != nrow(v2))
+	stop("'v1' and 'v2' must have the same number of datasets.")
 m <- nrow(v1)
-r <- ncol(v1)
 distance <- numeric(m)
+## The two sets of tensors can have different numbers of components
+expand <- function(v, i) {
+	out <- matrix(0, prod(sapply(v[[i,1]], length)), ncol(v))
+	for (l in 1:ncol(v))
+		out[,l] <- if (length(v[[i,l]]) == 1L) {
+			v[[i,l]][[1]] } else Reduce(kronecker, rev(v[[i,l]]))
+	out
+}
 for (i in 1:m) {
-	pi <- sapply(v1[[i]], length)
-	di <- length(pi)
-	v1i <- v2i <- matrix(0, prod(pi), r)
-	for (l in 1:r) {
-		v1i[,l] <- if (di == 1L) {
-			v1[[i,l]][[1]] } else Reduce(kronecker, rev(v1[[i,l]]))
-		v2i[,l] <- if (di == 1L) {
-			v2[[i,l]][[1]] } else Reduce(kronecker, rev(v2[[i,l]]))
-	}
+	v1i <- expand(v1, i)
+	v2i <- expand(v2, i)
+	if (nrow(v1i) != nrow(v2i))
+		stop("The tensors in 'v1' and 'v2' must have the same dimensions.")
 	qr1i <- qr(v1i)
 	qr2i <- qr(v2i)
 	rk1i <- qr1i$rank
@@ -386,7 +401,7 @@ for (i in 1:m) {
 	for (l in 1:r) {
 		vout[[i,l]] <- if (is.null.b) {
 			list(v$a[[i]][,l])	
-		} else if (is.null(c)) {
+		} else if (is.null.c) {
 			list(v$b[[i]][,l])
 		} else {
 			list(v$b[[i]][,l], v$c[[i]][,l])
@@ -410,11 +425,13 @@ vout <- vector("list", m * r)
 dim(vout) <- c(m, r)
 for (i in 1:m) {
 	di <- length(v[[i]]) - 1L
+	if (any(sapply(v[[i]][seq_len(di)], NCOL) != r))
+		stop("All factors must have one column per component.")
 	for (l in 1:r) {
 		vout[[i,l]] <- if (r == 1L) {
-			lapply(v[[i]][1:d[i]], as.vector)
+			lapply(v[[i]][seq_len(di)], as.vector)
 		} else {
-			lapply(v[[i]][1:d[i]], function(x) x[,l])
+			lapply(v[[i]][seq_len(di)], function(x) x[,l])
 		}
 	}
 }
@@ -428,6 +445,12 @@ vout
 # ratio in the factor model
 ############################################
 
+# Numeric vectors and lists in 'score.cov' and 'noise.cov' are recycled as in 
+# 'simulate.factor.model.cov'. A model without factors (empty 'score.cov') 
+# has a ratio of zero. The variances are handled as mantissa x 2^exponent, 
+# so that equivalent models with very different scales for the canonical 
+# weights and the scores give the same ratio. 
+
 SNR.fun <- function(v, score.cov, noise.cov)
 {
 if (!is.matrix(v)) 
@@ -435,31 +458,69 @@ if (!is.matrix(v))
 r <- ncol(v)
 m <- nrow(v)
 lenv <- sapply(v[,1], function(ll) prod(sapply(ll, length)))
-signal.var <- matrix(0, m, r)
-noise.var <- numeric(m)
-for (l in 1:r) {
-	vl <- tnsr.rk1.expand(v[,l])
+
+## Number of components specified by the score covariance
+array.cov <- (length(dim(score.cov)) == 3L)
+ncov <- if (is.list(score.cov)) { length(score.cov) 
+	} else if (array.cov) { dim(score.cov)[3] 
+	} else if (is.matrix(score.cov)) { 1L 
+	} else length(score.cov)
+if (ncov == 0L) r <- 0L # model without factors
+
+## Auxiliary functions: nonnegative number(s) as mantissa x 2^exponent,
+## squared norm of a vector, and sum of numbers in this form
+split2 <- function(x) {
+	e <- numeric(length(x))
+	pos <- which(x > 0)
+	e[pos] <- floor(log2(x[pos]))
+	list(m = x / 2^e, e = e)
+}
+sqnorm2 <- function(x) {
+	s <- max(abs(x))
+	if (s == 0) return(c(0, 0))
+	e <- floor(log2(s))
+	c(sum((x / 2^e)^2), 2 * e)
+}
+sum2 <- function(mant, expo) {
+	pos <- which(mant > 0)
+	if (length(pos) == 0) return(list(m = 0, e = 0))
+	e <- max(expo[pos])
+	list(m = sum(mant[pos] * 2^(expo[pos] - e)), e = e)
+}
+
+## Signal variance
+signal.m <- signal.e <- matrix(0, m, r)
+for (l in seq_len(r)) {
+	idx <- (l - 1L) %% ncov + 1L
 	score.var <- if (is.list(score.cov)) {
-		diag(score.cov[[l]])
+		diag(as.matrix(score.cov[[idx]]))
+	} else if (array.cov) {
+		diag(matrix(score.cov[,,idx], dim(score.cov)[1]))
 	} else if (is.matrix(score.cov)) {
 		diag(score.cov)
-	} else if (is.array(score.cov)) {
-		diag(score.cov[,,l])
 	} else {
-		score.cov[min(l, length(score.cov))]
+		score.cov[idx]
 	}
-	score.var <- rep_len(score.var, m)
-	signal.var[,l] <- mapply(function(x,y) sum(x^2) * y, 
-		x = vl, y = score.var)
+	score.var <- split2(rep_len(score.var, m))
+	for (i in 1:m) {
+		nrm <- sapply(v[[i,l]], sqnorm2)
+		signal.m[i,l] <- prod(nrm[1,]) * score.var$m[i]
+		signal.e[i,l] <- sum(nrm[2,]) + score.var$e[i]
+	}
 }
-for (i in 1:m) {
-	noise.var[i] <- if (is.list(noise.cov)) {
-		sum(diag(noise.cov[[i]]))
-	} else {
-		noise.cov[min(i, length(noise.cov))] * lenv[i]
-	}
-}	
-sum(signal.var) / sum(noise.var)
+signal <- sum2(signal.m, signal.e)
+
+## Noise variance
+noise.var <- if (is.list(noise.cov)) {
+	sapply(noise.cov[1:m], function(a) sum(diag(as.matrix(a))))
+} else rep_len(noise.cov, m)
+noise.var <- split2(noise.var)
+if (!is.list(noise.cov)) noise.var$m <- noise.var$m * lenv
+noise <- sum2(noise.var$m, noise.var$e)
+
+## Ratio
+e <- signal$e - noise$e
+(signal$m / noise$m * 2^(e %/% 2)) * 2^(e - e %/% 2)
 }
 
 
