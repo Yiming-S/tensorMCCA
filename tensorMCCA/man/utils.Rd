@@ -2,6 +2,7 @@
 \alias{tnsr.rk1.cp}
 \alias{tnsr.rk1.expand}
 \alias{tnsr.rk1.nrm}
+\alias{outer.prod}
 
 \title{
 Utility functions for Rank-1 Tensors}
@@ -16,11 +17,12 @@ as well as expanding tensors from list format to array.
 tnsr.rk1.cp(v1, v2 = NULL)
 tnsr.rk1.expand(v)
 tnsr.rk1.nrm(v, norm = c("block", "global"))
+outer.prod(v)
 }
 
 \arguments{
   \item{v, v1}{
-list of lists in vector or matrix format. Each sublist must contain numeric vectors whose outer product form a rank-1 tensor. In matrix format, the rows correspond to datasets and the columns to canonical components.   
+list of lists in vector or matrix format. Each sublist must contain numeric vectors whose outer product form a rank-1 tensor. In matrix format, the rows correspond to datasets and the columns to canonical components. In \code{outer.prod}, \code{v} is a single list of numeric vectors, i.e. a single rank-1 tensor.   
 }
 \item{v2}{optional list. If specified, must have the same dimensions as \code{v1}.}
 
@@ -38,6 +40,8 @@ If \code{v2} is \code{NULL} and \code{v1} is a (list) matrix of dimensions \eqn{
 
 Function \code{tnsr.rk1.expand} expands each sublist in \code{v} into a rank-1 tensor by calculating the outer product of its elements. For example, if \code{v[[i]]} is a list of 3 numerical vectors of respective lengths 2, 3, and 4, the associated output will be an array of dimensions 2-by-3-by-4. 
 
+Function \code{outer.prod} calculates the outer product of the numeric vectors in the list \code{v}, that is, it expands a single rank-1 tensor. The function \code{tnsr.rk1.expand} applies it to each element of a list. 
+
 Function \code{tnsr.rk1.nrm} calculates the norm of each tensor specified by \code{v} if \code{norm} is \code{block}. If \code{norm} is \code{global}, \code{tnsr.rk1.nrm} returns the square root of the average of the squared tensor norms for each column of \code{v}. That is, for each column \eqn{l}, the squared norms of the rank-1 tensors (specified by) \code{v[[1,l]], ..., v[[NROW(v),l]]} are calculated, averaged, and finally square-rooted. If \code{v} is a (list) vector, it is treated as a single column and a single number is returned. This is the norm used in the global scaling constraints of \code{\link{mcca.cov}}. 
 
 }
@@ -46,6 +50,8 @@ Function \code{tnsr.rk1.nrm} calculates the norm of each tensor specified by \co
 \code{tnsr.rk1.cp} returns a numerical vector or array depending on the dimensions of \code{v1}.  
 
 \code{tnsr.rk1.expand} returns a list of same length and dimensions as \code{v}. The elements of that list are arrays whose dimensions match the length of the associated vectors in \code{v}.
+
+\code{outer.prod} returns an array whose dimensions are the lengths of the vectors in \code{v}. If \code{v} contains a single vector, this vector is returned. 
 
 \code{tnsr.rk1.nrm} returns a numerical array of tensor norms with same dimensions as \code{v} if \code{norm} equals \code{block}; otherwise it returns a numerical vector of average norms (one for each column in \code{v}). 
 }
@@ -93,5 +99,10 @@ nrm2 <- matrix(sapply(tnsr, function(x) sqrt(sum(x^2))), 2, 3)
 stopifnot(isTRUE(all.equal(nrm, nrm2)))
 global.nrm <- tnsr.rk1.nrm(v, "global")
 stopifnot(isTRUE(all.equal(global.nrm, sqrt(colMeans(nrm^2)))))
+
+## Expand a single rank-1 tensor
+a <- outer.prod(list(1:2, 1:3, 1:4))
+dim(a) # 2 3 4
+a[2,3,4] # 2 * 3 * 4
 }
 
