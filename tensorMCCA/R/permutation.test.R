@@ -17,8 +17,13 @@ ortho <- ortho.type
 if (ortho == "weight" && scope == "block") 
 	ortho.mode <- ortho.cnstr
 v0 <- init.val
-if (!is.null(v0) && is.vector(v0)) 
-	dim(v0) <- c(m,1)
+if (!is.null(v0)) {
+	if (is.vector(v0)) dim(v0) <- c(m,1)
+	## Match the starting values with the returned order of the components
+	comp.order <- object$call.args$comp.order
+	if (is.null(comp.order)) comp.order <- 1:r
+	v0 <- v0[, pmin(comp.order, ncol(v0)), drop = FALSE]
+}
 v <- object$v
 
 ## Center data
@@ -27,6 +32,22 @@ for(i in 1:m) {
     	} else rowMeans(x[[i]], dims = d[i])
     if (any(abs(xbar) > 1e-16))
 	    x[[i]] <- x[[i]] - as.vector(xbar)
+}
+
+## Rebuild orthogonality constraints on canonical scores. The constraints 
+## saved in 'object' follow the order in which the components were calculated,
+## which can differ from the order in which they were returned. 
+if (r > 1 && ortho == "score") {
+	ortho.cnstr <- vector("list", m * (r-1))
+	dim(ortho.cnstr) <- c(m, r-1)
+	for (l in 1:(r-1)) {
+		for (i in 1:m) {
+			score <- switch(scope, block = object$block.score[,i,l], 
+				global = object$global.score[,l])
+			ortho.cnstr[[i,l]] <- tnsr.vec.prod(x[[i]], score, d[i] + 1L)
+		}
+	}
+	object$call.args$ortho.cnstr <- ortho.cnstr
 }
 
 ## Build deflated datasets 
@@ -68,12 +89,10 @@ if (!is.null(v0)) {
 				modes = ortho.mode[, 1:(l-1), l])
 			v0[,l] <- tnsr.rk1.mat.prod(v = v0[,l],
 				mat = cnstr$mat, modes = cnstr$modes)
-		} else {	
-			cnstr <- switch(ortho, 
-				weight = v[,1:(l-1),drop=FALSE],
-				score = ortho.cnstr[,1:(l-1),drop=FALSE])
-			v0[,l] <- tnsr.rk1.ortho(v0[,l], cnstr, 100L, 1e-6)
-		}
+		} else if (scope == "block") {	
+			v0[,l] <- tnsr.rk1.ortho(v0[,l], 
+				ortho.cnstr[,1:(l-1),drop=FALSE], 100L, 1e-6)
+		} # global constraints are enforced jointly by the optimization
 		v0[,l] <- scale.v(v0[,l], scale.type, scope, xdfl[,l-1], FALSE)
 	}
 	object$call.args$init.val <- v0
@@ -97,7 +116,7 @@ if (parallel && require(foreach) && getDoParRegistered()) {
 		}
 		rhopermj
 	}
-	rownames(rhoperm) <- NULL
+	rhoperm <- matrix(rhoperm, nperm, r)
 } else {
 	rhoperm <- matrix(, nperm, r)
 	for(j in 1:nperm) {
@@ -115,8 +134,10 @@ if (parallel && require(foreach) && getDoParRegistered()) {
 	}
 }
 
-## p-values
-pval.uncorrected <- rowMeans(t(abs(rhoperm)) > abs(object$objective))
+## p-values: the original data count as one of the (1 + nperm) arrangements 
+## and ties (up to rounding errors) count as exceedances
+threshold <- abs(object$objective) * (1 - 1e-10)
+pval.uncorrected <- (1 + rowSums(t(abs(rhoperm)) >= threshold)) / (1 + nperm)
 pval.corrected <- Reduce(max, pval.uncorrected, accumulate = TRUE)
 
 list(pval.corrected = pval.corrected, 
@@ -157,8 +178,12 @@ if (!is.null(init.val) && ncol(init.val) >= l) {
 		svd = mcca.init.svd, 
 		random = mcca.init.random)
 	init.args$x <- x
+	if (init.method %in% c("cca", "svd")) 
+		init.args$w <- w
 	v0 <- do.call(mcca.init, init.args)
-	v0 <- tnsr.rk1.ortho(v0, ortho.cnstr, maxit = 100L, tol = 1e-6)
+	## Global constraints are enforced jointly by the optimization
+	if (scope == "block")
+		v0 <- tnsr.rk1.ortho(v0, ortho.cnstr, maxit = 100L, tol = 1e-6)
 	## Scale initial solution
 	v0 <- scale.v(v0, scale.type, scope, x, FALSE)
 }

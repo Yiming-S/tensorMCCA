@@ -1,0 +1,123 @@
+library(tensorMCCA)
+
+## Regression tests for 'permutation.test'. Deterministic data only.
+checks <- character()
+failures <- character()
+check <- function(name, code) {
+    problem <- tryCatch({ force(code); NULL }, error = function(e) conditionMessage(e))
+    checks <<- c(checks, name)
+    if (is.null(problem)) {
+        cat("PASS", name, "\n")
+    } else {
+        failures <<- c(failures, paste(name, problem, sep = ": "))
+        cat("FAIL", name, ":", problem, "\n")
+    }
+}
+equal <- function(a, b, tolerance = 1e-8)
+    stopifnot(isTRUE(all.equal(as.numeric(a), as.numeric(b), tolerance = tolerance)))
+z <- c(-1, 1, -1, 1)
+u <- c(-1, -1, 1, 1)
+
+check("p-values count the observed arrangement and its ties", {
+    run <- function(values) {
+        x <- rep(list(matrix(values, nrow = 1)), 2)
+        permutation.test(x, mcca.cov(x), nperm = 10, parallel = FALSE)
+    }
+    ## Two observations: every arrangement ties the observed one
+    ties <- run(c(-1, 1))
+    equal(ties$pval.uncorrected, 1)
+    equal(ties$pval.corrected, 1)
+    ## Six observations: only the observed arrangement reaches its statistic
+    below <- run(1:6)
+    stopifnot(all(abs(below$objective.perm) < abs(below$objective)))
+    equal(below$pval.uncorrected, 1/11)
+    equal(below$pval.corrected, 1/11)
+})
+
+check("serial and foreach runs give the same statistics and p-values", {
+    suppressMessages(library(foreach))
+    registerDoSEQ()
+    x <- list(rbind(3 * z, u), rbind(3 * z, u))
+    fit <- mcca.cov(x, r = 2, init = "svd")
+    for (nperm in c(1, 6)) {
+        serial <- permutation.test(x, fit, nperm, parallel = FALSE)
+        looped <- permutation.test(x, fit, nperm, parallel = TRUE)
+        stopifnot(identical(dim(looped$objective.perm), c(as.integer(nperm), 2L)))
+        equal(looped$objective.perm, serial$objective.perm)
+        equal(looped$pval.uncorrected, serial$pval.uncorrected)
+        equal(looped$pval.corrected, serial$pval.corrected)
+    }
+})
+
+check("constraints follow the returned order of the components", {
+    strong <- 3 * z
+    weak <- u
+    x <- rep(list(rbind(strong, weak)), 2)
+    start <- matrix(rep(list(list(c(1, 0)), list(c(0, 1))), each = 2), nrow = 2)
+    fits <- list(mcca.cov(x, r = 2, init = start), 
+        mcca.cov(x, r = 2, init = start[, 2:1]))
+    stats <- lapply(fits, function(fit) {
+        equal(fit$objective, c(18, 2))
+        permutation.test(x, fit, nperm = 20, parallel = FALSE)$objective.perm[, 2]
+    })
+    ## Replay the permutations of the second component
+    expected <- vapply(1:20, function(j) {
+        set.seed(j)
+        for (i in 1:2) sample(4)
+        p1 <- sample(4)
+        p2 <- sample(4)
+        2 * abs(mean(weak[p1] * weak[p2]))
+    }, numeric(1))
+    equal(stats[[1]], expected)
+    equal(stats[[2]], expected)
+})
+
+check("global orthogonality constraints are enforced jointly", {
+    x <- list(rbind(z), rbind(z + u / 2))
+    w <- matrix(c(2, 1, 1, 2), 2)
+    fit <- mcca.cov(x, w = w, r = 2, scope = "global", ortho = "weight")
+    stat <- permutation.test(x, fit, nperm = 10, parallel = FALSE)$objective.perm[, 2]
+    stopifnot(all(is.finite(stat)), all(stat > 0))
+    ## Replay the first permutation. With two scalar blocks, the direction 
+    ## orthogonal to the first component is unique up to sign.  
+    v1 <- unlist(fit$v[, 1])
+    residual <- get("deflate.x", asNamespace("tensorMCCA"))(x, 
+        fit$v[, 1, drop = FALSE], scope = "global")
+    set.seed(1)
+    for (i in 1:2) sample(4)
+    shuffled <- lapply(residual, function(block) block[, sample(4), drop = FALSE])
+    v2 <- sqrt(2 / sum(v1^2)) * c(-v1[2], v1[1])
+    scores <- cbind(v2[1] * drop(shuffled[[1]]), v2[2] * drop(shuffled[[2]]))
+    equal(stat[1], sum(w * crossprod(scores)) / 4)
+    ## User-specified starting point 
+    start <- matrix(list(list(1), list(1), list(1), list(-1)), 2)
+    fit <- mcca.cov(x, w = w, r = 2, scope = "global", ortho = "weight", init = start)
+    stat <- permutation.test(x, fit, nperm = 5, parallel = FALSE)$objective.perm[, 2]
+    stopifnot(all(is.finite(stat)), all(stat > 0.5))
+    ## Tensor blocks
+    set.seed(3)
+    x <- replicate(2, array(rnorm(48), c(2, 2, 12)), simplify = FALSE)
+    for (ortho in c("weight", "score")) {
+        fit <- mcca.cov(x, r = 3, scope = "global", ortho = ortho, init = "svd")
+        stat <- permutation.test(x, fit, nperm = 3, parallel = FALSE)$objective.perm
+        stopifnot(all(is.finite(stat)), all(stat > 0))
+    }
+})
+
+check("refits use the objective weights of the original fit", {
+    set.seed(6)
+    x <- replicate(3, array(rnorm(48), c(2, 2, 12)), simplify = FALSE)
+    w <- matrix(c(1, .1, 1, .1, 1, 2, 1, 2, 1), nrow = 3)
+    for (init in c("svd", "cca")) {
+        fit <- mcca.cov(x, w = w, init = init)
+        reported <- permutation.test(x, fit, nperm = 1, 
+            parallel = FALSE)$objective.perm[1, 1]
+        set.seed(1)
+        permuted <- lapply(x, function(block) block[, , sample.int(12)])
+        equal(reported, mcca.cov(permuted, w = w, init = init)$objective)
+    }
+})
+
+cat(length(checks) - length(failures), "of", length(checks), 
+    "permutation test groups passed\n")
+if (length(failures)) stop(paste(failures, collapse = "\n"), call. = FALSE)
