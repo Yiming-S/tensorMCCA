@@ -263,9 +263,12 @@ if (r > 1) {
 			if (qrb$rank == m) 
 				stop("Cannot make component ", l, " orthogonal to the ", 
 					"previous ones by rescaling: too few datasets.")
-			# Coefficients orthogonal to the columns of b ...
-			a[,l] <- qr.Q(qrb, complete = TRUE)[,qrb$rank+1]
-			# ... rescaled to have average squared norm equal to 1
+			# Coefficients orthogonal to the columns of b: among all solutions, 
+			# take the one closest to (1,...,1), i.e. to the tensors as given
+			nullb <- qr.Q(qrb, complete = TRUE)[, (qrb$rank+1):m, drop = FALSE]
+			a[,l] <- nullb %*% colSums(nullb)
+			if (sum(a[,l]^2) < 1e-14 * m) a[,l] <- nullb[,1]
+			# Rescale to have average squared norm equal to 1
 			a[,l] <- a[,l] / sqrt(mean(a[,l]^2 * cp[,l,l]))
 		}
 		for (i in 1:m) 
