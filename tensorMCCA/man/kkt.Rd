@@ -40,8 +40,8 @@ Let \eqn{m} be the number of tensor datasets and \eqn{r} be the number of canoni
 \value{
 A list with components
 \item{grad.objective}{Gradient of the objective function for each set of canonical components (\eqn{P\times r} matrix).}
-\item{grad.constraints}{Gradients of the constraint functions for each set of canonical components. List of length \eqn{r} whose \eqn{l}th component is a matrix with \eqn{P} rows and \eqn{ml} columns, resp. \eqn{l} columns, if the constraints are block-specific, resp. global.}
-\item{multipliers}{List of Lagrange multipliers (length\eqn{r}).}
+\item{grad.constraints}{Gradients of the constraint functions for each set of canonical components. List of length \eqn{r} whose \eqn{l}th component is a matrix with \eqn{P} rows and \eqn{ml} columns, resp. \eqn{l} columns, if the constraints are block-specific, resp. global. The last \eqn{m} columns, resp. the last column, pertain to the scaling constraints. If the constraints are block-specific and orthogonality is imposed on canonical weights, the scaling constraints are instead preceded by one column for each previous component, dataset, and mode in which orthogonality is enforced.}
+\item{multipliers}{List of Lagrange multipliers (length \eqn{r}), arranged in the same order as the columns of \code{grad.constraints}. Redundant constraints have a zero multiplier.}
 \item{residuals}{KKT residuals (\eqn{P\times r} matrix).}
 
 In the matrices \code{grad.objective} and \code{residuals}, the \eqn{l}th column corresponds to the \eqn{l}th stage of optimization/set of canonical components (\eqn{l=1,\ldots, r})

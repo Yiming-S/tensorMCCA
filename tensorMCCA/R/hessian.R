@@ -26,7 +26,7 @@ for (l in 1:r) {
 	rmv <- which(svdl$d > max(1e-14, svdl$d[1] * 1e-8))
 	if (length(rmv) > 0) keep <- keep[-rmv]
 	U <- if (length(keep) > 0) {
-		svdl$u[,keep] } else numeric(pp) 	
+		svdl$u[,keep,drop=FALSE] } else numeric(pp) 	
 	projH[[l]] <- crossprod(U, H[,,l] %*% U)
 }	
 
@@ -86,8 +86,11 @@ for (l in 1:r) {
 	## First pass
 	for (i in 1:m) {
 		modes <- 1:d[i]
-		for (k in 1:d[i])
-			tvprod[[i]][[k]] <- tnsr.vec.prod(x[[i]], v[[i,l]][-k], modes[-k])
+		for (k in 1:d[i]) {
+			tvprodk <- tnsr.vec.prod(x[[i]], v[[i,l]][-k], modes[-k])
+			tvprodk <- matrix(tvprodk, ncol = n)
+			tvprod[[i]][[k]] <- tvprodk - rowMeans(tvprodk) # center data
+		}
 	}
 	
 	## Second pass
@@ -97,11 +100,17 @@ for (l in 1:r) {
 		if (objective == "cov") {
 			cp <- mapply(cpfun, x = unlist(v[i,1:l], FALSE), y = vil)
 			dim(cp) <- c(d[i], l) }
-		if (scope == "block") lam <- lambda[[l]][i,]
+		if (scope == "block") {
+			## Orthogonality constraints on canonical weights are linear in each 
+			## dataset and mode so that only the scaling constraints matter 
+			lam <- if (ortho == "score") { lambda[[l]][i,] 
+				} else tail(as.vector(lambda[[l]]), m)[i]
+		}
+		lam.scale <- tail(lam, 1)
 		# Right-multiplier vector for matrix terms x(i,t) x_(-(k,kk)) v(i,l)
 		scorei <- score[,,l] %*% w[,i]
 		if (objective == "cor")	
-			scorei <- scorei - lam[l] * score[,i,l]
+			scorei <- scorei - lam.scale * score[,i,l]
 		if (ortho.score.block && l > 1)
 			scorei <- scorei - as.matrix(score[,i, 1:(l-1)]) %*% lam[-l]
 		if (ortho.score.global && l > 1)
@@ -111,7 +120,7 @@ for (l in 1:r) {
 			# Multiplicative constant for matrix terms
 			# x(i,t) x_(-k) v(i,l) (x(j,t) x_(-kk) v(j,l))^T
 			test <- (objective == "cor" && i == j)
-			cst <- (w[i,j] - ifelse(test, lam[l], 0)) / n
+			cst <- (w[i,j] - ifelse(test, lam.scale, 0)) / n
 			for (k in 1:d[i]) {
 			for (kk in 1:d[j]) {
 				idxrow <- idxH[[i]][[k]]
@@ -133,11 +142,16 @@ for (l in 1:r) {
 					Acc <- Acc + tvprod2	
 				}
 				if (k == kk && objective == "cov") { # scale (cov) 
-						val <- prod(lam[l], cp[-k,l])
+						val <- prod(lam.scale, cp[-k,l])
 						Acc <- Acc - diag(val, p[[i]][k])
 				} 
-				if (k != kk && ortho == "weight") { # ortho (weight)
-					for (ll in 1:l) {
+				if (k != kk && objective == "cov") { # scale (cov)
+					val <- 2 * prod(lam.scale, cp[-c(k,kk),l])
+					Acc <- Acc - tcrossprod(val * vil[[k]], vil[[kk]])
+				}
+				if (k != kk && l > 1 && ortho == "weight" && 
+					scope == "global") { # ortho (weight)
+					for (ll in 1:(l-1)) {
 						val <- prod(lam[ll], cp[-c(k,kk),ll])
 						Acc <- Acc - tcrossprod(
 							val * v[[i,ll]][[k]], v[[i,ll]][[kk]])

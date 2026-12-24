@@ -38,13 +38,19 @@ objective.cor <- function(x, v, w = NULL)
 test <- check.arguments(x, v, w)
 m <- length(x)
 r <- NCOL(v)
-if (is.null(w)) 
+if (is.null(w)) {
 	w <- 1 - diag(m)
+} else if (length(w) == 1) { 
+	w <- matrix(w, m, m)
+}
 
+## Ignore datasets that do not contribute to the objective: 
+## their scores may be constant and their correlations undefined
+keep <- which(rowSums(w != 0) + colSums(w != 0) > 0)
 score <- canon.scores(x, v)
 out <- numeric(r)
 for (l in 1:r) 
-	out[l] <- sum(w * cor(score[, , l]))
+	out[l] <- sum(w[keep, keep] * cor(as.matrix(score[, keep, l])))
 sum(out)
 }
 
@@ -90,6 +96,7 @@ dimx <- lapply(x, dim)
 d <- sapply(dimx, length) - 1L
 m <- length(x)
 n <- tail(dimx[[1]], 1)
+w <- if (length(w) == 1) matrix(w, m, m) else (w + t(w)) / 2
 
 grad <- vector("list", m)
 tvprod <- vector("list", m)
@@ -105,6 +112,8 @@ for (i in 1:m) {
 	score[, i] <- crossprod(tvprod[[i]][[k]], 
 		v[[i]][[k]])
 }
+## Centering the scores is equivalent to centering the data
+score <- sweep(score, 2, colMeans(score))
 
 for (i in 1:m) {
 	yy <- score %*% ((2/n) * w[, i])

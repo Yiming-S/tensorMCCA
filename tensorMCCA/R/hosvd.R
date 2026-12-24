@@ -28,13 +28,20 @@ if (d == 1L) {
 	}
 }
 if (d == 2L) {
-	RSpectra.flag <- all(p >= 3)
+	RSpectra.flag <- (max(r) < min(p))
 	svdx <- if (RSpectra.flag) {
-		tryCatch(svds(x, max(r), r[1], r[2]), 
+		tryCatch(svds(x, max(r), max(r), max(r)), 
 			error = function(e) NULL)	
 	} else NULL
-	if (is.null(svdx)) 
+	if (is.null(svdx)) {
 		svdx <- svd(x, r[1], r[2])
+	} else {
+		## The singular values are not always returned in decreasing order
+		o <- order(svdx$d, decreasing = TRUE)
+		svdx$d <- svdx$d[o]
+		svdx$u <- svdx$u[, o[1:r[1]], drop = FALSE]
+		svdx$v <- svdx$v[, o[1:r[2]], drop = FALSE]
+	}
 	return(list(factors = list(svdx$u, svdx$v), 
 		core = diag(svdx$d, r[1], r[2])))
 }

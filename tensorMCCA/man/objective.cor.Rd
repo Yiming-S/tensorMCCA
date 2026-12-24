@@ -23,6 +23,8 @@ Weights: matrix of objective weights for pairs of datasets.}
 }
 \details{
 The weight matrix \code{c} can be specified as a single number or as a square matrix with as many rows and columns as there are datasets, i.e. \code{length(x)}. This matrix must have non-negative entries. It is rescaled so that its values add up to one. 
+
+Pairs of datasets with zero weight are ignored. If a dataset has constant canonical scores and appears in a pair with nonzero weight, the corresponding correlation is undefined and the function returns \code{NA} with a warning. 
 }
 
 \value{The sum of correlations between canonical scores.}
