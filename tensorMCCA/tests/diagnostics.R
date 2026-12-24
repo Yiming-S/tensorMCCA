@@ -167,6 +167,39 @@ check("diagnostics run for all types of constraints", {
     }
 })
 
+check("diagnostics follow the order in which components were calculated", {
+    ## Components are returned by decreasing objective value. A component is
+    ## subject to orthogonality constraints with those calculated before it.
+    set.seed(8)
+    reordered <- 0
+    for (rep in 1:6) {
+        x <- replicate(2, array(rnorm(135), c(3, 3, 15)), simplify = FALSE)
+        fits <- list(
+            mcca.cov(x, r = 3, ortho = "weight", init = "random", tol = 1e-12), 
+            mcca.cov(x, r = 3, scope = "global", ortho = "weight", 
+                init = "random", tol = 1e-12), 
+            mcca.cov(x, r = 3, scope = "global", ortho = "score", 
+                init = "random", tol = 1e-12), 
+            mcca.cor(x, r = 3, ortho = "weight", init = "random", tol = 1e-12))
+        for (fit in fits) {
+            order <- fit$call.args$comp.order
+            reordered <- reordered + !identical(as.integer(order), 1:3)
+            g <- kkt(x, fit)
+            stopifnot(max(abs(g$residuals)) < 1e-4 * max(abs(g$grad.objective)), 
+                all(is.finite(hessian(x, fit, g)$H)))
+            ## One orthogonality constraint per earlier component, and per 
+            ## dataset if the constraints are blockwise, plus scaling constraints
+            nprev <- vapply(1:3, function(l) sum(order < order[l]), 1)
+            per <- if (fit$call.args$scope == "block") 2 else 1
+            stopifnot(sapply(g$grad.constraints, ncol) == per * (nprev + 1))
+        }
+    }
+    stopifnot(reordered >= 3)
+    ## Fits made before the order was saved are handled as before
+    fit$call.args$comp.order <- NULL
+    stopifnot(sapply(kkt(x, fit)$grad.constraints, ncol) == 2 * (1:3))
+})
+
 check("truncated HOSVD of a matrix keeps the leading directions", {
     for (x in list(diag(c(-9, 5, 2, 1)), diag(c(9, 5, 2, 1)))) {
         for (ranks in list(c(1, 2), c(2, 1), c(1, 1))) {

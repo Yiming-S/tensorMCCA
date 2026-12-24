@@ -47,7 +47,7 @@ unlist(out)
 ## components ll and l, the constraint is < v(i,ll)[[k]], v(i,l)[[k]] > = 0. 
 axisgradfun <- function(l) {
 out <- NULL
-for (ll in 1:(l-1)) {
+for (ll in prev[[l]]) {
 	for (i in 1:m) {
 		for (k in fit$call.args$ortho.cnstr[[i,ll,l]]) {
 			start <- cumsump[i] + sum(p[[i]][seq_len(k-1)])
@@ -59,6 +59,14 @@ for (ll in 1:(l-1)) {
 }
 out
 }
+
+
+## Components subject to orthogonality constraints with each component: 
+## those calculated before it. The components are returned by decreasing 
+## objective value, which can differ from the order of calculation.  
+comp.order <- fit$call.args$comp.order
+if (is.null(comp.order)) comp.order <- 1:r
+prev <- lapply(1:r, function(l) which(comp.order < comp.order[l]))
 
 
 ## Calculate gradients
@@ -74,7 +82,9 @@ if (ortho == "score" && scope == "global")
 for (l in 1:r) {
 	## Number of constraints (per dataset if scope is block). The last one 
 	## is the scaling constraint. Mode-specific constraints are added later. 
-	nc <- if (axis.cnstr) 1L else l
+	pl <- prev[[l]]
+	np <- length(pl)
+	nc <- if (axis.cnstr) 1L else np + 1L
 	grad.cnstr[[l]] <- switch(scope, 
 		block = matrix(0, pp, nc*m), 
 		global = matrix(0, pp, nc))
@@ -108,20 +118,20 @@ for (l in 1:r) {
 		}
 			
 		## Gradient of orthogonality constraints
-		if (l > 1 && !axis.cnstr) {
+		if (np > 0 && !axis.cnstr) {
 			if (ortho == "weight") { # ortho == "weight" && scope == "global"
-				for (ll in 1:(l-1))
-					mat[,ll] <- gradfun(v[[i,l]], v[[i,ll]])			
+				for (ll in 1:np)
+					mat[,ll] <- gradfun(v[[i,l]], v[[i,pl[ll]]])			
 			} else if (ortho == "score" && scope == "block") {
-				mat[,1:(l-1)] <- tvprod %*% score[,i,1:(l-1)]
+				mat[,1:np] <- tvprod %*% score[,i,pl]
 			} else { # ortho == "score" && scope == "global"
-				mat[,1:(l-1)] <- tvprod %*% global.score[,1:(l-1)] 
+				mat[,1:np] <- tvprod %*% global.score[,pl] 
 			}		
 		}
 		
 		grad.cnstr[[l]][idxrow,idxcol] <- mat
 	}
-	if (l > 1 && axis.cnstr) 
+	if (np > 0 && axis.cnstr) 
 		grad.cnstr[[l]] <- cbind(axisgradfun(l), grad.cnstr[[l]])
 }
 
@@ -132,8 +142,8 @@ for (l in 1:r) {
 	qrl <- qr(grad.cnstr[[l]])
 	coefs[[l]] <- qr.coef(qrl, grad.obj[,l])
 	coefs[[l]][is.na(coefs[[l]])] <- 0 # redundant constraints
-	if (scope == "block" && (l == 1 || !axis.cnstr)) 
-		dim(coefs[[l]]) <- c(m,l)
+	if (scope == "block" && !axis.cnstr) 
+		dim(coefs[[l]]) <- c(m, length(prev[[l]]) + 1L)
 	residuals[,l] <- qr.resid(qrl, grad.obj[,l])
 }
 
