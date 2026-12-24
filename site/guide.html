@@ -30,7 +30,7 @@ sim <- simulate.factor.model.cov(n = 100, p = list(6, c(8, 10), c(4, 5, 6)),
 x <- sim$x
 str(x)
 </r>
-<fig name="layout" alt="Three arrays drawn as a sheet, a box, and four stacked boxes. In all of them the horizontal axis is the 100 individuals. One individual is marked in red in all three.">The data of this guide. The individuals run along the last dimension of every dataset. Red: one individual, the same in all three.</fig>
+<fig name="layout" alt="Three arrays drawn as a sheet, a box, and four stacked boxes. In all of them the horizontal axis is the 100 individuals. One individual is marked in blue in all three.">The data of this guide. The individuals run along the last dimension of every dataset. Blue: one individual, the same in all three.</fig>
 <h3>Before you fit</h3>
 <ul>
 <li>Centering is done for you.</li>
@@ -55,7 +55,7 @@ round(fit$objective, 2)
 test <- permutation.test(x, fit, nperm = 99, parallel = FALSE)
 test$pval.corrected
 </r>
-<fig name="permutation" alt="Objective values of four components for 99 permuted datasets and for the data. The data are far above the permuted values for components 1 and 2 and among them for components 3 and 4.">The objective value of the data (black) against 99 permuted copies (gray). Components 1 and 2 are far outside what chance gives. Components 3 and 4 are not.</fig>
+<fig name="permutation" alt="Objective values of four components for 99 permuted datasets and for the data. The data are far above the permuted values for components 1 and 2 and among them for components 3 and 4.">The objective value of the data (blue) against 99 permuted copies (gray). Components 1 and 2 are far outside what chance gives. Components 3 and 4 are not.</fig>
 <p>Keep the components up to the first large p-value. Here that is two, which is the truth for these data.</p>
 <r>
 fit <- mcca.cov(x, r = 2)
@@ -71,7 +71,7 @@ v <- fit$v[[2, 1]]        # dataset 2 (8 × 10), component 1
 round(v[[1]], 2)          # rows
 round(v[[2]], 2)          # columns
 </r>
-<fig name="weights" alt="Weights of dataset 2 for component 1: a bar profile for the 8 rows, a bar profile for the 10 columns, and the 8 by 10 dot pattern given by their product.">The two vectors at the edges, and the 8 × 10 pattern they stand for. Black is positive, white is negative, and the size of a dot is the size of the weight.</fig>
+<fig name="weights" alt="Weights of dataset 2 for component 1: a bar profile for the 8 rows, a bar profile for the 10 columns, and the 8 by 10 dot pattern given by their product.">The two vectors at the edges, and the 8 × 10 pattern they stand for. Blue is positive, red is negative, and the size of a dot is the size of the weight.</fig>
 <p>Look at the largest values: they tell you which rows and which columns carry the shared signal. Changing the sign of a component in all datasets at once changes nothing, so compare signs within a component, not between fits.</p>
 
 <h3>Scores: where each individual stands</h3>

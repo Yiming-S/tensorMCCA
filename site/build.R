@@ -13,7 +13,7 @@ options(width = 76)
 if (!l10n_info()[["UTF-8"]]) 
 	for (loc in c("C.UTF-8", "en_US.UTF-8")) if (nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", loc)))) break
 stopifnot(l10n_info()[["UTF-8"]])
-INK <- "#141414"; GROUND <- "#E44A2F"; GRAY <- "#A9A9A2"
+INK <- "#0E2238"; GROUND <- "#DCE5E9"; BLUE <- "#1A5296"; RED <- "#D64A2B"; GRAY <- "#8296A4"
 REPO <- "https://github.com/Yiming-S/tensorMCCA"
 PYTHON <- "https://yiming-s.github.io/tensorMCCA-py/"
 SITE <- "https://yiming-s.github.io/tensorMCCA/"
@@ -39,7 +39,7 @@ device <- function(name, width, height) {
 		family = "Helvetica Neue", bg = "transparent")
 	par(col.axis = INK, col.lab = INK, fg = INK, lwd = 0.8, las = 1, tcl = -0.3, mgp = c(2, 0.5, 0))
 }
-sign.color <- function(z) ifelse(z >= 0, INK, "white")
+sign.color <- function(z) ifelse(z >= 0, BLUE, RED)
 
 figures <- list(
 ## Schematic: three arrays whose last dimension is the individuals, with one individual marked
@@ -49,11 +49,11 @@ layout = function(e) {
 	box <- function(x, y, w, h, z) {
 		o <- 0.5 * z; a <- x + 0.62 * w; b <- x + 0.68 * w
 		rect(x, y, x + w, y + h, col = "white", border = INK, lwd = 1)
-		rect(a, y, b, y + h, col = GROUND, border = NA)
+		rect(a, y, b, y + h, col = BLUE, border = NA)
 		if (z == 0) return()
 		polygon(c(x, x + w, x + w + o, x + o), c(y + h, y + h, y + h + o, y + h + o), col = "white", border = INK, lwd = 1)
 		polygon(c(x + w, x + w + o, x + w + o, x + w), c(y, y + o, y + h + o, y + h), col = "white", border = INK, lwd = 1)
-		polygon(c(a, b, b + o, a + o), c(y + h, y + h, y + h + o, y + h + o), col = GROUND, border = NA)
+		polygon(c(a, b, b + o, a + o), c(y + h, y + h, y + h + o, y + h + o), col = BLUE, border = NA)
 	}
 	base <- 0.78; w <- 1.5; left <- c(0.45, 2.55, 4.85)
 	box(left[1], base, w, 0.72, 0); box(left[2], base, w, 0.95, 0.85)
@@ -69,11 +69,11 @@ objective = function(e) {
 	device("objective", 7.2, 1.95); on.exit(dev.off())
 	par(mar = c(0.4, 6.4, 0.4, 0.3))
 	plot(NA, xlim = c(0, max(v) * 1.1), ylim = c(r + 0.6, 0.4), axes = FALSE, xlab = "", ylab = "", xaxs = "i", yaxs = "i")
-	rect(0, 1:r - 0.21, v, 1:r + 0.21, col = INK, border = NA); segments(0, 0.4, 0, r + 0.6)
+	rect(0, 1:r - 0.21, v, 1:r + 0.21, col = BLUE, border = NA); segments(0, 0.4, 0, r + 0.6)
 	mtext(paste("component", 1:r), 2, 0.5, at = 1:r); text(v, 1:r, sprintf("%.2f", v), pos = 4, offset = 0.5)
 },
 ortho = function(e) {
-	both <- list(e$fit, e$fit.w); col <- c(INK, GROUND); pch <- c(19, 18); cex <- c(1.35, 1.75); shift <- c(-0.13, 0.13)
+	both <- list(e$fit, e$fit.w); col <- c(BLUE, RED); pch <- c(19, 18); cex <- c(1.35, 1.75); shift <- c(-0.13, 0.13)
 	z <- lapply(both, function(f) cbind(sapply(1:3, function(i) abs(cor(f$block.score[, i, 1], f$block.score[, i, 2]))), 
 		abs(tnsr.rk1.cp(f$v[, 1], f$v[, 2]))))
 	device("ortho", 7.2, 2.35); on.exit(dev.off())
@@ -92,7 +92,7 @@ starts = function(e) {
 	v <- e$starts; best <- max(v); top <- v > 0.999 * best; set.seed(1)
 	device("starts", 7.2, 1.75); on.exit(dev.off())
 	par(mar = c(3.2, 0.3, 0.2, 0.3))
-	plot(v, runif(length(v), -0.3, 0.3), pch = 19, cex = 0.85, col = adjustcolor(INK, 0.55), xlim = c(0, best * 1.12), 
+	plot(v, runif(length(v), -0.3, 0.3), pch = 19, cex = 0.85, col = adjustcolor(BLUE, 0.55), xlim = c(0, best * 1.12), 
 		ylim = c(-0.45, 0.8), axes = FALSE, xlab = "objective value", ylab = "", xaxs = "i", yaxs = "i")
 	axis(1)
 	text(best, 0.6, paste(sum(top), "of", length(v), "starts"))
@@ -108,7 +108,7 @@ permutation = function(e) {
 	for (l in 1:r) {
 		points(test$objective.perm[, l], l + runif(nrow(test$objective.perm), -0.2, 0.2), 
 			pch = 19, cex = 0.45, col = adjustcolor(GRAY, 0.75))
-		points(test$objective[l], l, pch = 21, cex = 1.7, bg = INK, col = "white", lwd = 1.8)
+		points(test$objective[l], l, pch = 21, cex = 1.7, bg = BLUE, col = "white", lwd = 1.8)
 		text(test$objective[l], l, paste("p =", signif(test$pval.corrected[l], 3)), pos = 4, offset = 0.8, cex = 1.05)
 	}
 },
@@ -123,10 +123,10 @@ weights = function(e) {
 	symbols(rep(x, each = n), rep(y, m), circles = cell * 0.49 * sqrt(abs(a) / max(abs(a))), 
 		bg = sign.color(a), fg = NA, inches = FALSE, add = TRUE)
 	ty <- y0 + 0.41; h <- 0.31 / lim
-	rect(x - 0.31 * cell, ty, x + 0.31 * cell, ty + cols * h, col = sign.color(cols), border = INK, lwd = 1)
+	rect(x - 0.31 * cell, ty, x + 0.31 * cell, ty + cols * h, col = sign.color(cols), border = NA)
 	segments(left, ty, left + m * cell, ty)
 	tx <- left - 0.1 - 0.375; h <- 0.375 / lim
-	rect(tx, y - 0.31 * cell, tx + rows * h, y + 0.31 * cell, col = sign.color(rows), border = INK, lwd = 1)
+	rect(tx, y - 0.31 * cell, tx + rows * h, y + 0.31 * cell, col = sign.color(rows), border = NA)
 	segments(tx, 0.12, tx, y0)
 	text(left - 1, 0.12 + n * cell / 2, "rows", adj = c(1, 0.5), cex = 1.05)
 	text(left + m * cell + 0.15, ty, "columns", adj = c(0, 0.5), cex = 1.05)
@@ -136,7 +136,7 @@ scores = function(e) {
 	device("scores", 7.2, 2.55); on.exit(dev.off())
 	par(mfrow = c(1, 3), mar = c(3.2, 3.4, 1.6, 0.6), pty = "s", cex = 1, bty = "l")
 	for (ij in list(c(1, 2), c(1, 3), c(2, 3))) {
-		plot(s[, ij[1]], s[, ij[2]], pch = 21, bg = INK, col = "white", cex = 0.8, lwd = 0.5, 
+		plot(s[, ij[1]], s[, ij[2]], pch = 21, bg = BLUE, col = "white", cex = 0.8, lwd = 0.5, 
 			xlim = c(-lim, lim), ylim = c(-lim, lim), xlab = paste("dataset", ij[1]), ylab = paste("dataset", ij[2]))
 		mtext(sprintf("r = %.2f", cor(s[, ij[1]], s[, ij[2]])), 3, 0.3, adj = 0)
 	}
@@ -147,7 +147,7 @@ intervals = function(e) {
 	par(mar = c(3.2, 5.4, 0.3, 0.3))
 	plot(NA, xlim = range(b, 0) + c(-0.05, 0.05), ylim = c(p + 0.5, 0.5), axes = FALSE, xlab = "weight", ylab = "", yaxs = "i")
 	axis(1); mtext(paste("variable", 1:p), 2, 0.5, at = 1:p); abline(v = 0)
-	zero <- b[, 1] <= 0 & b[, 2] >= 0; col <- ifelse(zero, GRAY, INK)
+	zero <- b[, 1] <= 0 & b[, 2] >= 0; col <- ifelse(zero, GRAY, BLUE)
 	segments(b[, 1], 1:p, b[, 2], 1:p, col = col, lwd = 3, lend = 1)
 	points(v, 1:p, pch = 21, cex = 1.4, bg = col, col = "white", lwd = 1.8)
 })
@@ -205,7 +205,7 @@ page <- function(file, title, description, body, scripts) paste0('<!DOCTYPE html
 <meta property="og:image:alt" content="tensorMCCA, by David Degras-Valabregue and Yiming Shen">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="fonts/heros-bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 32 32\'%3E%3Crect width=\'32\' height=\'32\' fill=\'%23E44A2F\'/%3E%3Ccircle cx=\'10\' cy=\'10\' r=\'6\'/%3E%3Ccircle cx=\'23\' cy=\'23\' r=\'6\'/%3E%3Ccircle cx=\'23\' cy=\'10\' r=\'4\' fill=\'%23fff\'/%3E%3Ccircle cx=\'10\' cy=\'23\' r=\'4\' fill=\'%23fff\'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 32 32\'%3E%3Crect width=\'32\' height=\'32\' fill=\'%23DCE5E9\'/%3E%3Cg fill=\'%231A5296\'%3E%3Ccircle cx=\'9.5\' cy=\'9.5\' r=\'6.5\'/%3E%3Ccircle cx=\'22.5\' cy=\'22.5\' r=\'6.5\'/%3E%3C/g%3E%3Cg fill=\'%23D64A2B\'%3E%3Ccircle cx=\'22.5\' cy=\'9.5\' r=\'4.5\'/%3E%3Ccircle cx=\'9.5\' cy=\'22.5\' r=\'4.5\'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="', versioned("style.css"), '">
 </head>
 <body>
