@@ -196,7 +196,8 @@ page <- function(title, description, body, script) paste0('<!DOCTYPE html>
 </head>
 <body>
 ', body, '
-<footer class="wrap"><div><span>David Degras-Valabregue and Yiming Shen, UMass Boston</span><span>GPL-3</span><a href="', PYTHON, '">Python version</a><a href="', REPO, '">Source code</a></div></footer>
+<footer class="wrap"><div>', if (!grepl('class="by"', body, fixed = TRUE)) # the cover of the introduction already names the authors
+	'<span>David Degras-Valabregue and Yiming Shen, UMass Boston</span>', '<span>GPL-3</span><a href="', PYTHON, '">Python version</a><a href="', REPO, '">Source code</a></div></footer>
 <script src="', script, '"></script>
 </body>
 </html>')
