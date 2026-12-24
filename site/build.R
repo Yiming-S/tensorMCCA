@@ -13,7 +13,7 @@ options(width = 76)
 if (!l10n_info()[["UTF-8"]]) 
 	for (loc in c("C.UTF-8", "en_US.UTF-8")) if (nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", loc)))) break
 stopifnot(l10n_info()[["UTF-8"]])
-INK <- "#141414"; GROUND <- "#F2C230"; GRAY <- "#A9A9A2"
+INK <- "#141414"; GROUND <- "#E44A2F"; GRAY <- "#A9A9A2"
 REPO <- "https://github.com/Yiming-S/tensorMCCA"
 PYTHON <- "https://yiming-s.github.io/tensorMCCA-py/"
 read <- function(file) paste(readLines(file, encoding = "UTF-8", warn = FALSE), collapse = "\n")
@@ -41,6 +41,62 @@ device <- function(name, width, height) {
 sign.color <- function(z) ifelse(z >= 0, INK, "white")
 
 figures <- list(
+## Schematic: three arrays whose last dimension is the individuals, with one individual marked
+layout = function(e) {
+	device("layout", 7.2, 2.75); on.exit(dev.off())
+	par(mai = rep(0, 4)); plot.new(); plot.window(c(0, 7.2), c(0, 2.75), xaxs = "i", yaxs = "i")
+	box <- function(x, y, w, h, z) {
+		o <- 0.5 * z; a <- x + 0.62 * w; b <- x + 0.68 * w
+		rect(x, y, x + w, y + h, col = "white", border = INK, lwd = 1)
+		rect(a, y, b, y + h, col = GROUND, border = NA)
+		if (z == 0) return()
+		polygon(c(x, x + w, x + w + o, x + o), c(y + h, y + h, y + h + o, y + h + o), col = "white", border = INK, lwd = 1)
+		polygon(c(x + w, x + w + o, x + w + o, x + w), c(y, y + o, y + h + o, y + h), col = "white", border = INK, lwd = 1)
+		polygon(c(a, b, b + o, a + o), c(y + h, y + h, y + h + o, y + h + o), col = GROUND, border = NA)
+	}
+	base <- 0.78; w <- 1.5; left <- c(0.45, 2.55, 4.85)
+	box(left[1], base, w, 0.72, 0); box(left[2], base, w, 0.95, 0.85)
+	for (k in 3:0) box(left[3] + 0.17 * k, base + 0.17 * k, w, 0.62, 0.5)
+	arrows(left, base - 0.16, left + w, base - 0.16, length = 0.06, angle = 22)
+	text(left + w / 2, base - 0.36, "100 individuals", cex = 0.95)
+	text(left, base - 0.62, paste("dataset", 1:3), adj = c(0, 0.5), cex = 1.05)
+	text(c(left[1] - 0.1, left[2] - 0.1, left[2] + 0.12, left[3] - 0.1, left[3] + 0.62, left[3] + 0.2), 
+		base + c(0.36, 0.47, 1.24, 0.31, 1.52, 1.02), c("6", "8", "10", "5", "6", "4"), adj = c(1, 0.5))
+},
+objective = function(e) {
+	v <- e$fit$objective; r <- length(v)
+	device("objective", 7.2, 1.95); on.exit(dev.off())
+	par(mar = c(0.4, 6.4, 0.4, 0.3))
+	plot(NA, xlim = c(0, max(v) * 1.1), ylim = c(r + 0.6, 0.4), axes = FALSE, xlab = "", ylab = "", xaxs = "i", yaxs = "i")
+	rect(0, 1:r - 0.21, v, 1:r + 0.21, col = INK, border = NA); segments(0, 0.4, 0, r + 0.6)
+	mtext(paste("component", 1:r), 2, 0.5, at = 1:r); text(v, 1:r, sprintf("%.2f", v), pos = 4, offset = 0.5)
+},
+ortho = function(e) {
+	both <- list(e$fit, e$fit.w); col <- c(INK, GROUND); pch <- c(19, 18); cex <- c(1.35, 1.75); shift <- c(-0.13, 0.13)
+	z <- lapply(both, function(f) cbind(sapply(1:3, function(i) abs(cor(f$block.score[, i, 1], f$block.score[, i, 2]))), 
+		abs(tnsr.rk1.cp(f$v[, 1], f$v[, 2]))))
+	device("ortho", 7.2, 2.35); on.exit(dev.off())
+	par(mfrow = c(1, 2), mar = c(2.2, 4.6, 2, 0.8), oma = c(0, 0, 1.4, 0), cex = 1, xpd = NA)
+	for (k in 1:2) {
+		plot(NA, xlim = c(0, max(unlist(z)) * 1.12), ylim = c(3.5, 0.5), axes = FALSE, xlab = "", ylab = "", xaxs = "i", yaxs = "i")
+		axis(1); segments(0, 0.5, 0, 3.5); mtext(paste("dataset", 1:3), 2, 0.8, at = 1:3)
+		mtext(c("correlation of the scores", "cosine between the weights")[k], 3, 0.5, adj = 0, cex = 1.05)
+		for (o in 1:2) { segments(0, 1:3 + shift[o], z[[o]][, k], 1:3 + shift[o], col = col[o], lwd = 2)
+			points(z[[o]][, k], 1:3 + shift[o], pch = pch[o], col = col[o], cex = cex[o]) }
+	}
+	par(fig = c(0, 1, 0, 1), oma = rep(0, 4), mar = rep(0, 4), new = TRUE); plot.new()
+	legend("topleft", c('ortho = "score"', 'ortho = "weight"'), pch = pch, col = col, pt.cex = cex, horiz = TRUE, bty = "n", inset = c(0, -0.02), text.width = c(0.16, 0.16))
+},
+starts = function(e) {
+	v <- e$starts; best <- max(v); top <- v > 0.999 * best; set.seed(1)
+	device("starts", 7.2, 1.75); on.exit(dev.off())
+	par(mar = c(3.2, 0.3, 0.2, 0.3))
+	plot(v, runif(length(v), -0.3, 0.3), pch = 19, cex = 0.85, col = adjustcolor(INK, 0.55), xlim = c(0, best * 1.12), 
+		ylim = c(-0.45, 0.8), axes = FALSE, xlab = "objective value", ylab = "", xaxs = "i", yaxs = "i")
+	axis(1)
+	text(best, 0.6, paste(sum(top), "of", length(v), "starts"))
+	if (any(!top)) text(median(v[!top]), 0.6, paste(sum(!top), "starts"))
+},
 permutation = function(e) {
 	test <- e$test; r <- length(test$objective); set.seed(0)
 	device("permutation", 7.2, 2.7); on.exit(dev.off())
@@ -135,7 +191,7 @@ page <- function(title, description, body, script) paste0('<!DOCTYPE html>
 <title>', title, '</title>
 <meta name="description" content="', description, '">
 <meta name="author" content="David Degras-Valabregue, Yiming Shen">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 32 32\'%3E%3Crect width=\'32\' height=\'32\' fill=\'%23F2C230\'/%3E%3Ccircle cx=\'10\' cy=\'10\' r=\'6\'/%3E%3Ccircle cx=\'23\' cy=\'23\' r=\'6\'/%3E%3Ccircle cx=\'23\' cy=\'10\' r=\'4\' fill=\'%23fff\'/%3E%3Ccircle cx=\'10\' cy=\'23\' r=\'4\' fill=\'%23fff\'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 32 32\'%3E%3Crect width=\'32\' height=\'32\' fill=\'%23E44A2F\'/%3E%3Ccircle cx=\'10\' cy=\'10\' r=\'6\'/%3E%3Ccircle cx=\'23\' cy=\'23\' r=\'6\'/%3E%3Ccircle cx=\'23\' cy=\'10\' r=\'4\' fill=\'%23fff\'/%3E%3Ccircle cx=\'10\' cy=\'23\' r=\'4\' fill=\'%23fff\'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -145,20 +201,23 @@ page <- function(title, description, body, script) paste0('<!DOCTYPE html>
 </body>
 </html>')
 
-## Rank-1 weights fitted to simulated data, for the pattern of the introduction
-hero.examples <- function() {
-	r <- seq(-1, 1, length.out = 25); c. <- seq(0, 1, length.out = 28)
+## Weights and scores of three simulated datasets, fitted by mcca.cov, for the cover
+cover.data <- function() {
+	set.seed(3)
+	r <- seq(-1, 1, length.out = 18); c. <- seq(0, 1, length.out = 28); d <- seq(0, 1, length.out = 13)
 	true <- list(
-		list(cos(2.3 * pi * (r + 0.12)) * exp(-0.5 * r^2), sin(2 * pi * (0.6 * c. + 1.5 * c.^2)) * (0.45 + 0.55 * sin(pi * c.))), 
-		list(sin(1.25 * pi * (r + 0.1)) * (1 - 0.35 * r^2), sin(pi * (0.25 + 1.6 * c.))), 
-		list(exp(-6 * (r + 0.25)^2) - 0.75 * exp(-14 * (r - 0.55)^2), sin(9 * pi * c.) * exp(-2.2 * c.)))
-	set.seed(4); s <- rnorm(120)
-	x <- lapply(true, function(v) { a <- outer.prod(v)
-		outer(a / sqrt(sum(a^2)), 5 * (s + 0.3 * rnorm(120))) + array(0.5 * rnorm(25 * 28 * 120), c(25, 28, 120)) })
+		list(cos(1.1 * pi * (r - 0.15))), 
+		list(sin(1.25 * pi * (r + 0.1)) * (1 - 0.35 * r^2), sin(pi * (0.2 + 2.2 * c.)) * (0.6 + 0.4 * c.)), 
+		list(cos(2.1 * pi * (r + 0.1)), sin(pi * (0.15 + 1.5 * d)), c(1, 0.62, -0.5)))
+	s <- rnorm(80)
+	x <- lapply(true, function(v) { a <- outer.prod(v); a <- a / sqrt(sum(a^2)); p <- if (is.null(dim(a))) length(a) else dim(a)
+		array(outer(as.vector(a), 5 * (s + 0.25 * rnorm(80))) + 0.45 * rnorm(prod(p) * 80), c(p, 80)) })
 	fit <- mcca.cov(x, r = 1)
-	json <- sapply(1:3, function(i) { v <- lapply(fit$v[[i, 1]], function(z) paste(round(z / max(abs(z)), 3), collapse = ","))
-		sprintf('{"u":[%s],"w":[%s]}', v[[1]], v[[2]]) })
-	paste0("[", paste(json, collapse = ","), "]")
+	vec <- function(z) paste0("[", paste(round(z / max(abs(z)), 3), collapse = ","), "]")
+	v <- sapply(1:3, function(i) paste0("[", paste(sapply(fit$v[[i, 1]], vec), collapse = ","), "]"))
+	score <- apply(fit$block.score[, , 1], 2, function(z) round(z / max(abs(z)), 3))
+	paste0('{"v":[', paste(v, collapse = ","), '],"s":[', paste(apply(score, 1, function(z) 
+		paste0("[", paste(z, collapse = ","), "]")), collapse = ","), "]}")
 }
 
 build.guide <- function(text) {
@@ -193,7 +252,7 @@ build.guide <- function(text) {
 }
 
 dir.create("docs/figures", recursive = TRUE, showWarnings = FALSE)
-introduction <- sub("{{field}}", hero.examples(), expand(read("site/introduction.html")), fixed = TRUE)
+introduction <- sub("{{field}}", cover.data(), expand(read("site/introduction.html")), fixed = TRUE)
 guide <- build.guide(expand(read("site/guide.html")))
 write.page(page("tensorMCCA", "Multiple canonical correlation analysis for tensor data, in R.", introduction, "field.js"), "docs/index.html")
 write.page(page("Guide | tensorMCCA", "How to use tensorMCCA: arrange the data, fit, choose the number of components, read the weights, get confidence intervals.", 

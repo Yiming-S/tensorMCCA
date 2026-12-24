@@ -6,7 +6,7 @@
 <title>Guide | tensorMCCA</title>
 <meta name="description" content="How to use tensorMCCA: arrange the data, fit, choose the number of components, read the weights, get confidence intervals.">
 <meta name="author" content="David Degras-Valabregue, Yiming Shen">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23F2C230'/%3E%3Ccircle cx='10' cy='10' r='6'/%3E%3Ccircle cx='23' cy='23' r='6'/%3E%3Ccircle cx='23' cy='10' r='4' fill='%23fff'/%3E%3Ccircle cx='10' cy='23' r='4' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23E44A2F'/%3E%3Ccircle cx='10' cy='10' r='6'/%3E%3Ccircle cx='23' cy='23' r='6'/%3E%3Ccircle cx='23' cy='10' r='4' fill='%23fff'/%3E%3Ccircle cx='10' cy='23' r='4' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -27,8 +27,8 @@
 <div class="code"><button class="copy" type="button">Copy</button><pre>library(tensorMCCA)
 
 set.seed(1)
-eeg &lt;- array(rnorm(60 * 8 * 50), c(60, 8, 50))   <span class="c"># 60 trials × 8 channels × 50 times</span>
-behavior &lt;- matrix(rnorm(60 * 4), 60, 4)         <span class="c"># 60 trials × 4 measures</span>
+eeg &lt;- array(rnorm(60 * 8 * 50), c(60, 8, 50))  <span class="c"># trials × channels × times</span>
+behavior &lt;- matrix(rnorm(60 * 4), 60, 4)        <span class="c"># trials × measures</span>
 
 mydata &lt;- list(aperm(eeg, c(2, 3, 1)), t(behavior))
 str(mydata)</pre><pre class="out">List of 2
@@ -43,6 +43,7 @@ str(x)</pre><pre class="out">List of 3
  $ : num [1:6, 1:100] 1.027 -0.576 -0.611 -0.661 -0.845 ...
  $ : num [1:8, 1:10, 1:100] 0.213 1.75 -0.562 0.637 1.034 ...
  $ : num [1:4, 1:5, 1:6, 1:100] -0.4609 0.1536 -1.4766 -0.0471 -0.846 ...</pre></div>
+<figure><div><img src="figures/layout.svg" alt="Three arrays drawn as a sheet, a box, and four stacked boxes. In all of them the horizontal axis is the 100 individuals. One individual is marked in red in all three."></div><figcaption>The data of this guide. The individuals run along the last dimension of every dataset. Red: one individual, the same in all three.</figcaption></figure>
 <h3>Before you fit</h3>
 <ul>
 <li>Centering is done for you.</li>
@@ -55,6 +56,7 @@ str(x)</pre><pre class="out">List of 3
 <p>Ask for a few more components than you expect; the next step tells you how many to keep.</p>
 <div class="code"><button class="copy" type="button">Copy</button><pre>fit &lt;- mcca.cov(x, r = 4)
 round(fit$objective, 2)</pre><pre class="out">[1] 45.40 18.01  2.96  2.48</pre></div>
+<figure><div><img src="figures/objective.svg" alt="Bars of the objective values of four components. The first two are much larger than the last two."></div><figcaption>Objective value of each component.</figcaption></figure>
 <p><code>fit$objective</code> is the sum of the covariances between the scores of the datasets, for each component, in decreasing order. Here it drops sharply after the second one.</p>
 </section>
 
@@ -128,6 +130,7 @@ round(sapply(1:3, <span class="k">function</span>(i) cor(s[, i, 1], s[, i, 2])),
 round(fit$objective, 2)
 round(fit.w$objective, 2)</pre><pre class="out">[1] 45.40 18.01
 [1] 45.40 18.56</pre></div>
+<figure><div><img src="figures/ortho.svg" alt="For each dataset, the correlation between the scores of the two components and the cosine between their weights, under both options. Each option brings one of the two quantities to zero."></div><figcaption>The two components of each fit compared. Each option brings one of the two quantities to exactly zero and leaves the other free. Here the other one is small too, because the simulated components have orthogonal weights.</figcaption></figure>
 
 <h3>All main options</h3>
 <div class="scroll"><table>
@@ -144,9 +147,11 @@ round(fit.w$objective, 2)</pre><pre class="out">[1] 45.40 18.01
 <section id="check"><h2>Check a fit</h2>
 <p>The algorithm climbs to a maximum near its starting point, which may not be the highest one. Two checks are cheap. First, try other starting points and keep the best:</p>
 <div class="code"><button class="copy" type="button">Copy</button><pre>set.seed(1)
-starts &lt;- replicate(20, mcca.cov(x, r = 1, init = <span class="s">"random"</span>)$objective)
+starts &lt;- replicate(50, mcca.cov(x, r = 1, init = <span class="s">"random"</span>)$objective)
 round(c(best = max(starts), fit = fit$objective[1]), 2)</pre><pre class="out">best  fit 
 45.4 45.4 </pre></div>
+<figure><div><img src="figures/starts.svg" alt="Objective values reached from 50 random starts. Most reach the highest value, the others stop at a much lower one."></div><figcaption>Where the 50 random starts end. Those that stop early have found component 2 first.</figcaption></figure>
+<p>The default start, <code>init = "cca"</code>, already reached the best value here.</p>
 <p>Second, <code>kkt</code> measures how far the solution is from satisfying the optimality conditions. Compared with the size of the gradient, the residual should be small. This check is meant for fits with <code>ortho = "weight"</code>, or for the first component.</p>
 <div class="code"><button class="copy" type="button">Copy</button><pre>k &lt;- kkt(x, fit.w)
 sqrt(colSums(k$residuals^2)) &lt; 0.001 * sqrt(colSums(k$grad.objective^2))</pre><pre class="out">[1] TRUE TRUE</pre></div>

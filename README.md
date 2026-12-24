@@ -1,7 +1,7 @@
 # tensorMCCA
 Tensor-based Multiple Canonical Correlation Analysis
 
-David Degras-Valabregue (UMass Boston), Yiming Shen (UMass Boston)
+David Degras-Valabregue and Yiming Shen, UMass Boston
 
 **Introduction and user guide: [yiming-s.github.io/tensorMCCA](https://yiming-s.github.io/tensorMCCA/)**<br>
 Python version: [website](https://yiming-s.github.io/tensorMCCA-py/), [repository](https://github.com/Yiming-S/tensorMCCA-py)
