@@ -34,6 +34,18 @@ check("p-values count the observed arrangement and its ties", {
     equal(below$pval.corrected, 1/11)
 })
 
+check("the number of permutations must be a positive integer", {
+    x <- list(rbind(3 * z, u), rbind(3 * z, u))
+    fit <- mcca.cov(x, init = "svd")
+    for (bad in list(0, -1, 2.5, NA_real_, Inf, "a", c(1, 2), NULL)) {
+        problem <- tryCatch(permutation.test(x, fit, nperm = bad, parallel = FALSE), 
+            error = conditionMessage)
+        stopifnot(is.character(problem), grepl("nperm", problem))
+    }
+    stopifnot(length(permutation.test(x, fit, nperm = 1, 
+        parallel = FALSE)$pval.uncorrected) == 1)
+})
+
 check("serial and foreach runs give the same statistics and p-values", {
     suppressMessages(library(foreach))
     registerDoSEQ()

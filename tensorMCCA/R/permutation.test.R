@@ -1,5 +1,9 @@
 permutation.test <- function(x, object, nperm = 100, parallel = TRUE)
 {
+if (!is.numeric(nperm) || length(nperm) != 1L || !is.finite(nperm) || 
+	nperm < 1 || nperm != floor(nperm))
+	stop("'nperm' must be a positive integer.")
+
 ## Prepare MCCA
 test <- check.arguments(x)
 dimx <- lapply(x, dimfun)

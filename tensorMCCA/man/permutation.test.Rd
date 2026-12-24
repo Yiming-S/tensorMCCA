@@ -18,7 +18,7 @@ permutation.test(x, obj, nperm = 100, parallel = TRUE, ncores = NULL)
 
 \item{obj}{The result of a call to \code{\link{mcca.cor}} or \code{\link{mcca.cov}}.}
 
-\item{nperm}{Number of random permutations to use for the test.}
+\item{nperm}{Number of random permutations to use for the test (positive integer).}
 
 \item{parallel}{Should calculations be conducted in parallel?}
 
