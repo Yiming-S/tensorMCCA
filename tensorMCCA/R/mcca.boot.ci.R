@@ -21,9 +21,14 @@ target <- names(object$original)
 out <- list()
 nboot <- length(object$bootstrap)
 if (nboot == 0L) stop("At least one bootstrap replicate is required.")
+# Corrected correlations between global scores can be unavailable (NA).
+not.finite <- function(values, name) {
+    if (name == "global.score.cor") values <- values[!is.na(values) | is.nan(values)]
+    any(!is.finite(values))
+}
 for (name in target) {
     values <- unlist(object$original[[name]])
-    if (length(values) && (!is.numeric(values) || is.complex(values) || any(!is.finite(values))))
+    if (length(values) && (!is.numeric(values) || is.complex(values) || not.finite(values, name)))
         stop("Original '", name, "' statistics must be finite real numbers.")
 }
 
@@ -43,7 +48,7 @@ for (b in seq_len(nboot)) {
             !same.shape(object$original[[name]], replica[[name]]))
             stop("Bootstrap replicate ", b, " has a missing or incompatible '", name, "' target.")
         values <- unlist(replica[[name]])
-        if (length(values) && (!is.numeric(values) || is.complex(values) || any(!is.finite(values))))
+        if (length(values) && (!is.numeric(values) || is.complex(values) || not.finite(values, name)))
             stop("Bootstrap replicate ", b, " has non-finite or non-real '", name, "' statistics.")
     }
 }
@@ -120,10 +125,29 @@ if ("block.score.cor" %in% target) {
 		ci <- build.ci(bootmat, stat, level, type)	
 		out$block.score.cor[[l]] <- restore.cor.ci(ci)
 	}	
-	bootmat <- sapply(object$bootstrap, "[[", "global.score.cor")
+	bootmat <- lapply(object$bootstrap, "[[", "global.score.cor")
+	bootmat <- matrix(unlist(bootmat), ncol = nboot)
 	stat <- object$original$global.score.cor
-	ci <- build.ci(bootmat, stat, level, type)
+	## Only use the replicates where the corrected correlations are available
+	valid <- (colSums(is.na(bootmat)) == 0)
+	if (anyNA(stat) || !any(valid)) {
+		ci <- build.ci(matrix(0, length(stat), 1), numeric(length(stat)), 
+			level, type)
+		ci <- lapply(ci, function(x) x + NA_real_)
+	} else {
+		ci <- build.ci(bootmat[, valid, drop = FALSE], stat, level, type)
+	}
 	out$global.score.cor <- restore.cor.ci(ci)
+	if (anyNA(stat)) {
+		warning("The corrected correlations between global scores are not ", 
+			"available for the original sample: no interval is calculated.")
+	} else if (!all(valid)) {
+		warning("The corrected correlations between global scores are not ", 
+			"available for ", sum(!valid), " of ", nboot, " bootstrap ", 
+			"replicates. Their intervals are based on the other replicates.")
+	}
+	if (anyNA(stat) || !all(valid))
+		attr(out$global.score.cor, "nvalid") <- sum(valid)
 }
 
 if ("noise.cov" %in% target) {

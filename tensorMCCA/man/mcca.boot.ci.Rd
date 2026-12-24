@@ -45,6 +45,15 @@ Correlation matrices have fixed unit diagonals. Their bias and standard error
 matrices therefore have zero diagonals, and their interval bounds have unit
 diagonals. Failed, incomplete, or non-finite bootstrap replicates produce an
 error identifying the affected replicate; they are not silently omitted.
+
+The only exception is the corrected correlations between global scores, which
+\code{\link{mcca.boot}} reports as \code{NA} when the corrected covariance
+matrix is not positive semidefinite. Their intervals are calculated from the
+replicates where they are available. In this case, a warning gives the number
+of replicates left out and the attribute \code{"nvalid"} of the
+\code{global.score.cor} field gives the number of replicates used. If these
+correlations are unavailable for the original sample or for all replicates,
+their bias, standard error, and interval bounds are \code{NA}.
 }
 
 

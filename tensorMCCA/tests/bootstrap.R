@@ -22,7 +22,7 @@ equal <- function(a, b, tolerance = 1e-11)
 local.bootstrap <- function() {
     e <- new.env(parent = ns)
     for (name in c("mcca.boot", "mcca.boot.single", "calculate.score.cov",
-                   "calculate.noise.cov", "calculate.residuals")) {
+                   "calculate.noise.cov", "calculate.residuals", "align.signs")) {
         f <- get(name, envir = ns)
         environment(f) <- e
         assign(name, f, envir = e)
@@ -82,16 +82,23 @@ check("multiple-component score covariance preserves cross terms", {
 
 check("noise covariance lower-triangle serialization", {
     z <- fixture(2L)
-    ## Keep the covariance subtraction strictly inside the positive-definite
-    ## case; indefinite adjusted noise estimates are a separate model issue.
-    z$fit$global.score <- z$fit$global.score / 3
+    ## Add noise to keep the estimates away from zero: differences of
+    ## covariances can otherwise be negative in small samples.
+    set.seed(7)
+    z$x <- lapply(z$x, function(a) a + matrix(rnorm(length(a)), nrow(a)))
     f <- get("calculate.noise.cov", ns)
     full <- f(z$x, z$fit, c("cov", "cor"), TRUE, TRUE)
     saved <- f(z$x, z$fit, c("cov", "cor"), TRUE, FALSE)
+    ## The loadings are the first two unit vectors, so the factors of a
+    ## dataset are its first two features. Their covariance is averaged
+    ## over the pairs of distinct datasets.
+    signal <- matrix(0, 3, 3)
+    for (i in 1:3) for (j in 1:3) if (i != j)
+        signal[1:2,1:2] <- signal[1:2,1:2] +
+            cov(t(z$x[[i]][1:2,]), t(z$x[[j]][1:2,])) / 6
     for (i in 1:3) {
-        expected <- cov(t(z$x[[i]]))
-        for (j in 1:2) expected <- expected - var(z$fit$global.score[,j]) *
-            tcrossprod(tensor.vector(z$fit$v[[i,j]]))
+        expected <- cov(t(z$x[[i]])) - signal
+        stopifnot(all(eigen(expected, TRUE, TRUE)$values > 0))
         equal(full$noise.cov[[i]], expected)
         equal(saved$noise.cov[[i]], expected[lower.tri(expected, TRUE)])
         equal(saved$noise.cor[[i]], cov2cor(expected)[lower.tri(expected)])
@@ -165,34 +172,174 @@ check("named initializer and residual index schedule stay unchanged", {
 check("common tensor sign uses amplitudes across datasets", {
     z <- fixture(2L)
     for (i in 1:3) z$fit$v[[i,1]][[1]] <- c(c(10, 1, 1)[i], 0, 0)
-    e <- local.bootstrap()
-    e$mcca.boot.single <- function(...) {
-        vv <- z$fit$v
-        for (i in 2:3) vv[[i,1]][[1]] <- -vv[[i,1]][[1]]
-        list(v = vv, global.score.cov = c(4, 0.5, 9), global.score.cor = 0.2)
-    }
-    expected <- e$mcca.boot.single()
+    candidate <- z$fit
+    for (i in 2:3) candidate$v[[i,1]][[1]] <- -candidate$v[[i,1]][[1]]
     ## The unweighted cosine signs average to -1/3, but the true inner
     ## product in stacked weight space is 100 - 1 - 1 = 98 > 0.
-    got <- e$mcca.boot(z$x, z$fit, target = "v", nboot = 1, parallel = FALSE)$bootstrap[[1]]
-    equal(got, expected)
+    got <- get("align.signs", ns)(candidate, z$fit$v)
+    equal(got$v, candidate$v)
+    equal(got$block.score, candidate$block.score)
+    equal(got$global.score, candidate$global.score)
 })
 
-check("common sign also transforms cross-component score statistics", {
+check("sign alignment also applies to the canonical scores", {
     z <- fixture(2L)
+    flipped <- z$fit
+    for (i in 1:3) flipped$v[[i,1]][[1]] <- -flipped$v[[i,1]][[1]]
+    flipped$block.score[,,1] <- -flipped$block.score[,,1]
+    flipped$global.score[,1] <- -flipped$global.score[,1]
+    got <- get("align.signs", ns)(flipped, z$fit$v)
+    equal(got$v, z$fit$v)
+    equal(got$block.score, z$fit$block.score)
+    equal(got$global.score, z$fit$global.score)
+    ## The score statistics of a replicate are calculated after alignment.
     e <- local.bootstrap()
-    e$mcca.boot.single <- function(...) {
-        vv <- z$fit$v
-        for (i in 1:3) vv[[i,1]][[1]] <- -vv[[i,1]][[1]]
-        list(v = vv, global.score.cov = c(4, 0.5, 9), global.score.cor = 0.2)
+    e$mcca.cov <- function(...) flipped
+    stats <- get("calculate.score.cov", ns)
+    for (unbiased in c(TRUE, FALSE)) {
+        expected <- stats(z$fit, c("cov", "cor"), unbiased, FALSE)
+        raw <- stats(flipped, c("cov", "cor"), unbiased, FALSE)
+        stopifnot(abs(raw$global.score.cov[2] + expected$global.score.cov[2]) < 1e-12,
+                  abs(expected$global.score.cov[2]) > 1e-6)
+        for (target in list(c("v", "score.cov", "score.cor"), c("score.cov", "score.cor"))) {
+            got <- e$mcca.boot.single(z$x, "data", target, z$fit$call.args,
+                                      unbiased, TRUE, z$fit$v)
+            for (name in names(expected)) equal(got[[name]], expected[[name]])
+            if ("v" %in% target) equal(got$v, z$fit$v) else stopifnot(is.null(got$v))
+        }
     }
-    for (target in list(c("v", "score.cov", "score.cor"), c("score.cov", "score.cor"))) {
-        got <- e$mcca.boot(z$x, z$fit, target = target, nboot = 1, parallel = FALSE,
-                          control = list(unbiased.score.cov = FALSE))$bootstrap[[1]]
-        equal(got$global.score.cov, c(4, -0.5, 9))
-        equal(got$global.score.cor, -0.2)
-        if ("v" %in% target) equal(got$v, z$fit$v) else stopifnot(is.null(got$v))
+})
+
+check("datasets not linked by objective weights are aligned separately", {
+    ## Two pairs of datasets: the sign of each pair is arbitrary.
+    z <- fixture(2L, m = 4L)
+    w <- matrix(0, 4, 4)
+    w[1,2] <- w[2,1] <- w[3,4] <- w[4,3] <- 1
+    z$fit$call.args$w <- w
+    align <- get("align.signs", ns)
+    flipped <- z$fit
+    for (i in 3:4) flipped$v[[i,2]][[1]] <- -flipped$v[[i,2]][[1]]
+    flipped$block.score[,3:4,2] <- -flipped$block.score[,3:4,2]
+    flipped$global.score <- apply(flipped$block.score, c(1, 3), mean)
+    got <- align(flipped, z$fit$v)
+    equal(got$v, z$fit$v)
+    equal(got$block.score, z$fit$block.score)
+    equal(got$global.score, z$fit$global.score)
+    ## Relative signs within a group of linked datasets are preserved.
+    mixed <- z$fit
+    mixed$v[[3,2]][[1]] <- -mixed$v[[3,2]][[1]]
+    mixed$v[[4,2]][[1]] <- 3 * mixed$v[[4,2]][[1]]
+    equal(align(mixed, z$fit$v)$v, mixed$v)
+    ## With global constraints, all datasets change sign together.
+    most <- z$fit
+    for (i in 2:4) most$v[[i,2]][[1]] <- -most$v[[i,2]][[1]]
+    stopifnot(identical(vapply(align(most, z$fit$v)$v[,2],
+        function(vi) vi[[1]][2], 1), c(1, -1, 1, 1)))
+    most$call.args$scope <- "global"
+    stopifnot(identical(vapply(align(most, z$fit$v)$v[,2],
+        function(vi) vi[[1]][2], 1), c(-1, 1, 1, 1)))
+
+    signal <- 1:12
+    other <- c(2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11)
+    x <- lapply(list(signal, 2 * signal, other, 2 * other), rbind)
+    set.seed(14)
+    fit <- mcca.cov(x, w = w, scope = "block", init = "random")
+    reference <- unlist(fit$v)
+    set.seed(55)
+    boot <- mcca.boot(x, fit, target = c("v", "score.cov"), nboot = 16, parallel = FALSE)
+    draws <- vapply(boot$bootstrap, function(draw) unlist(draw$v), numeric(4))
+    equal(draws, matrix(reference, 4, 16))
+    intervals <- mcca.boot.ci(boot, type = "percentile")$v
+    for (i in 1:4) equal(as.numeric(intervals[[i]]$percentile), rep(reference[i], 2))
+    ## Covariances between scores of linked datasets (entries [2,1] and [4,3]
+    ## of the lower triangle) keep the sign of the original fit.
+    for (draw in boot$bootstrap)
+        stopifnot(all(draw$block.score.cov[c(2, 9), 1] > 0))
+    ## Reordering the datasets does not change the result.
+    perm <- c(3, 1, 4, 2)
+    moved <- fit
+    moved$v <- fit$v[perm,, drop = FALSE]
+    moved$block.score <- fit$block.score[, perm,, drop = FALSE]
+    moved$call.args$w <- w[perm, perm]
+    set.seed(55)
+    boot <- mcca.boot(x[perm], moved, target = "v", nboot = 16, parallel = FALSE)
+    draws <- vapply(boot$bootstrap, function(draw) unlist(draw$v), numeric(4))
+    equal(draws, matrix(reference[perm], 4, 16))
+})
+
+check("noise covariance removes the signal shared by the datasets", {
+    f <- get("calculate.noise.cov", ns)
+    noise <- function(x, fit) f(x, fit, "cov", TRUE, TRUE)$noise.cov
+    a4 <- c(-1, 1, -1, 1)
+    b4 <- c(-1, -1, 1, 1)
+    ## Correlation-based fit: no noise for any scale of noiseless data.
+    for (s in c(0.5, 1, 2, 4)) {
+        x <- rep(list(rbind(s * a4)), 2)
+        stopifnot(max(abs(unlist(noise(x, mcca.cor(x, init = "svd"))))) < 1e-12)
     }
+    ## Rescaling the data by s multiplies the noise covariance by s^2.
+    set.seed(1)
+    x <- replicate(2, matrix(rnorm(90), 3), simplify = FALSE)
+    x[[2]] <- x[[2]] + x[[1]]
+    scaled <- lapply(x, "*", 3)
+    equal(unlist(noise(scaled, mcca.cor(scaled, init = "svd"))),
+          9 * unlist(noise(x, mcca.cor(x, init = "svd"))), 1e-8)
+    ## Noise added to one dataset only.
+    for (s in c(1, 2, 5)) {
+        x <- list(rbind(b4), rbind(b4 + s * a4))
+        equal(unlist(noise(x, mcca.cov(x, init = "svd"))), c(0, s^2 * 4/3))
+    }
+    ## Noiseless data whose scores are correlated across components.
+    for (s in c(-0.5, 0, 0.5, 1)) {
+        A <- array(0, c(2, 2, 4))
+        A[1,1,] <- 3 * a4
+        A[2,2,] <- b4 + s * a4
+        x <- list(A, A)
+        fit <- mcca.cov(x, r = 2, ortho = "weight",
+                        control = list(ortho = list(method = "alldim")))
+        stopifnot(max(abs(unlist(noise(x, fit)))) < 1e-10)
+    }
+    ## A dataset with zero canonical weights has no signal and does not
+    ## enter the estimation of the factor covariance.
+    z <- fixture(1L)
+    expected <- noise(z$x[1:2], within(z$fit, {
+        v <- v[1:2,, drop = FALSE]
+        block.score <- block.score[, 1:2,, drop = FALSE] }))
+    z$fit$v[[3,1]] <- list(numeric(3))
+    got <- noise(z$x, z$fit)
+    for (i in 1:2) equal(got[[i]], expected[[i]])
+    equal(got[[3]], cov(t(z$x[[3]])))
+})
+
+check("corrected correlations of global scores can be unavailable", {
+    x <- list(rbind(c(-2, -3, 1, 2, 1, 2), c(-2, -3, 0, 0, 2, 2)),
+              rbind(c(3, 1, 1, 3, -2, 3), c(2, -1, -1, 1, -3, 3)))
+    fit <- mcca.cov(x, r = 2, ortho = "weight", w = 1 + diag(2))
+    f <- get("calculate.score.cov", ns)
+    ## The corrected covariance matrix is indefinite for these data.
+    stopifnot(det(f(fit, "cov", TRUE)$global.score.cov) < 0,
+              all(is.na(f(fit, "cor", TRUE)$global.score.cor)),
+              all(is.na(f(fit, c("cov", "cor"), TRUE)$global.score.cor)))
+    equal(f(fit, "cor", FALSE, FALSE)$global.score.cor, 0.1733604, 1e-6)
+    equal(f(fit, c("cov", "cor"), FALSE, FALSE)$global.score.cor, 0.1733604, 1e-6)
+    warned <- character()
+    set.seed(3)
+    boot <- withCallingHandlers(
+        mcca.boot(x, fit, target = "score.cor", nboot = 1, parallel = FALSE),
+        warning = function(w) {
+            warned <<- c(warned, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        })
+    stopifnot(is.na(boot$original$global.score.cor),
+              is.na(boot$bootstrap[[1]]$global.score.cor),
+              length(warned) == 1L, grepl("original sample", warned),
+              grepl("1 of 1 bootstrap", warned))
+    ## Admissible corrected covariance: direct normalization, and the same
+    ## result whether or not the covariance is requested.
+    z <- fixture(2L)
+    both <- f(z$fit, c("cov", "cor"), TRUE)
+    equal(both$global.score.cor, cov2cor(both$global.score.cov))
+    equal(f(z$fit, "cor", TRUE)$global.score.cor, both$global.score.cor)
 })
 
 check("pass and remove preserve their error-handling contracts", {

@@ -58,19 +58,19 @@ if (resample == "data") {
 if (parallel.flag) {
 	boot.out <- foreach(b = seq_len(nboot), .errorhandling = .errorhandling) %dopar% {
 			mcca.boot.single(xx, resample, target, call.args, 
-				unbiased.score.cov, unbiased.noise.cov) 
+				unbiased.score.cov, unbiased.noise.cov, v) 
 	}
 } else {
 	boot.out <- vector("list", nboot)
 	if (.errorhandling == "stop") {
 		for (b in seq_len(nboot))
 			boot.out[[b]] <- mcca.boot.single(xx, resample, target, call.args, 
-				unbiased.score.cov, unbiased.noise.cov)
+				unbiased.score.cov, unbiased.noise.cov, v)
 	} else {
 		for (b in seq_len(nboot))
 			boot.out[[b]] <- tryCatch(
 				mcca.boot.single(xx, resample, target, call.args, 
-					unbiased.score.cov, unbiased.noise.cov), 
+					unbiased.score.cov, unbiased.noise.cov, v), 
 				error = function(e) e)
 	}
 	if (.errorhandling == "remove") {
@@ -95,28 +95,24 @@ if (!is.null(noise.target))
 	mcca.out <- c(mcca.out, calculate.noise.cov(x, object, type = noise.target, 
 		unbiased.noise.cov, matrix.out = FALSE))
 
-## Use one common sign per component in the stacked tensor space.
-for (b in seq_along(boot.out)) {
-	if (inherits(boot.out[[b]], "error")) next
-	signs <- rep(1, r)
-	for (l in seq_len(r)) {
-		alignment <- sum(vapply(seq_len(m), function(i)
-			prod(mapply(function(a, b) sum(a * b),
-				boot.out[[b]]$v[[i,l]], v[[i,l]])), numeric(1)))
-		if (alignment < 0) {
-			signs[l] <- -1
-			for (i in seq_len(m))
-				boot.out[[b]]$v[[i,l]][[1]] <- -boot.out[[b]]$v[[i,l]][[1]]
-		}
+## Report the samples for which the corrected correlations between 
+## global scores are not available
+if ("score.cor" %in% target) {
+	test <- function(obj) !inherits(obj, "error") && anyNA(obj$global.score.cor)
+	na.orig <- test(mcca.out)
+	na.boot <- which(vapply(boot.out, test, logical(1)))
+	if (na.orig || length(na.boot) > 0) {
+		msg <- c(if (na.orig) "the original sample", 
+			if (length(na.boot) > 0) paste0(length(na.boot), " of ", 
+				length(boot.out), " bootstrap replicates (", 
+				paste(head(na.boot, 10), collapse = ", "), 
+				if (length(na.boot) > 10) ", ...", ")"))
+		warning("The corrected covariance matrix of the global scores ", 
+			"is not positive semidefinite for ", paste(msg, collapse = " and "), 
+			". The corresponding correlations are reported as NA. ", 
+			"Uncorrected correlations can be obtained with ", 
+			"'control = list(unbiased.score.cov = FALSE)'.")
 	}
-	## Cross-component score covariances must follow the same sign change.
-	for (field in c("global.score.cov", "global.score.cor")) {
-		if (!is.null(boot.out[[b]][[field]])) {
-			mask <- lower.tri(matrix(0, r, r), diag = field == "global.score.cov")
-			boot.out[[b]][[field]] <- boot.out[[b]][[field]] * outer(signs, signs)[mask]
-		}
-	}
-	if (!("v" %in% target)) boot.out[[b]]$v <- NULL
 }
 
 list(bootstrap = boot.out, original = mcca.out)
@@ -165,14 +161,15 @@ if ("cor" %in% type) {
 	if ("cov" %in% type) {
 		out$block.score.cor <- 
 			array(apply(block.score.cov, 3, cov2cor), dim = c(m, m, r))
-		out$global.score.cor <- cov2cor(global.score.cov)
+		out$global.score.cor <- if (unbiased) {
+			cov2cor.psd(global.score.cov) } else cov2cor(global.score.cov)
 	} else {
 		out$block.score.cor <- 
 			array(apply(block.score, 3, cor), dim = c(m, m, r))
 		if (unbiased) {
 			adjust <- Reduce("+", lapply(seq_len(m), function(i)
 				stats::cov(matrix(block.score[,i,], n, r)))) / m
-			out$global.score.cor <- cov2cor(m * cov(global.score) - adjust)
+			out$global.score.cor <- cov2cor.psd(m * cov(global.score) - adjust)
 		} else {
 			out$global.score.cor <- cor(global.score)
 		} 
@@ -256,17 +253,50 @@ n <- tail(dim(x[[1]]), 1)
 r <- NCOL(object$v)
 pp <- vapply(x, function(xx) length(xx) / n, numeric(1))
 if (unbiased) {
-	noise.cov <- vector("list", m)
-	global.score.var <- colSums(object$global.score^2) / (n-1)
+	## The noise covariance of a dataset is its covariance minus that of its 
+	## signal part. The latter is L S L^T with L the loadings of the dataset
+	## and S the covariance matrix of the factors. Assuming that the noise is 
+	## uncorrelated across datasets, S is estimated by averaging the 
+	## covariances of estimated factors over all pairs of distinct datasets. 
+	xmat <- loadings <- noise.cov <- vector("list", m)
+	factors <- array(0, c(n, m, r))
+	nonzero <- matrix(FALSE, m, r) 
 	for (i in 1:m) {
+		xmat[[i]] <- matrix(x[[i]], ncol = n)
+		xmat[[i]] <- xmat[[i]] - rowMeans(xmat[[i]])
 		vi <- matrix(unlist(tnsr.rk1.expand(object$v[i,])), ncol = r)
-		vi <- sweep(vi, 2, sqrt(global.score.var), "*")
-		noise.cov[[i]] <- cov(t(matrix(x[[i]], ncol = n))) - tcrossprod(vi)					}
+		nonzero[i,] <- (colSums(vi^2) > 0)
+		if (object$call.args$objective.type == "cov") {
+			## Model x(i,t) = sum(l=1:r) s(t,l) v(i,l) + e(i,t): the canonical 
+			## weights are the loadings, the factors are fitted by least squares
+			loadings[[i]] <- vi
+			factors[,i,] <- crossprod(xmat[[i]], vi) %*% ginv(crossprod(vi))
+		} else {
+			## The canonical weights map the data to the factors (= scores),  
+			## the loadings are obtained by regressing the data on the factors
+			fi <- crossprod(xmat[[i]], vi)
+			factors[,i,] <- fi
+			loadings[[i]] <- (xmat[[i]] %*% fi) %*% ginv(crossprod(fi))
+		}
+	}
+	factor.cov <- npairs <- matrix(0, r, r)
+	for (i in 1:m) {
+		for (j in (1:m)[-i]) {
+			mask <- tcrossprod(nonzero[i,], nonzero[j,])
+			factor.cov <- factor.cov + mask * cov(matrix(factors[,i,], n, r), 
+				matrix(factors[,j,], n, r))
+			npairs <- npairs + mask
+		}
+	}
+	factor.cov <- factor.cov / pmax(npairs, 1)
+	for (i in 1:m) 
+		noise.cov[[i]] <- tcrossprod(xmat[[i]]) / (n-1) - 
+			loadings[[i]] %*% tcrossprod(factor.cov, loadings[[i]])
 	if ("cov" %in% type) 
 		out$noise.cov <- noise.cov
 	if ("cor" %in% type) 
 		out$noise.cor <- lapply(noise.cov, cov2cor)
-	rm(vi, noise.cov)
+	rm(xmat, loadings, factors, noise.cov)
 } else {
 	resid <- calculate.residuals(x, object, matrix.out = TRUE)
 	if ("cov" %in% type) 
@@ -292,7 +322,7 @@ out
 
 
 mcca.boot.single <- function(x, resample, target, call.args, 
-	unbiased.score.cov, unbiased.noise.cov) {
+	unbiased.score.cov, unbiased.noise.cov, vref = NULL) {
 	
 ## Data dimensions
 if (resample == "data") {
@@ -339,8 +369,11 @@ result <- if (call.args$objective.type == "cor") {
 if (NROW(result$v) != m || NCOL(result$v) != call.args$r)
 	stop("Bootstrap fit did not return all requested components.")
 
+## Align the signs of canonical weights and scores with the original fit
+if (!is.null(vref)) result <- align.signs(result, vref)
+
 ## Add canonical weights to output
-out$v <- result$v # Retained until common-sign alignment of all targets.
+if ("v" %in% target) out$v <- result$v 
 
 ## Calculate covariance and/or correlation of scores
 score.target <- NULL
@@ -361,3 +394,91 @@ if (!is.null(noise.target))
 out
 } 
 
+
+
+
+
+####################################
+# Function to align the signs of a 
+# fit with reference canonical weights
+####################################
+
+# The objective and constraints of mCCA are unchanged if, for a given 
+# component, the signs of the canonical weights are flipped in all datasets  
+# linked by nonzero objective weights (all datasets if the scaling constraints 
+# are global). For each component and each such group of datasets, the sign is 
+# chosen so that the inner product between the canonical weight tensors and 
+# the reference ones, added up over the group, is nonnegative. If this sum is
+# zero (e.g. datasets with zero canonical weights), signs are left unchanged.
+# The canonical scores are modified accordingly. 
+
+align.signs <- function(object, vref)
+{
+v <- object$v
+m <- NROW(v)
+r <- NCOL(v)
+if (is.null(dim(v))) dim(v) <- c(m, r)
+if (is.null(dim(vref))) dim(vref) <- c(m, r)
+
+## Groups of datasets that change sign together
+w <- object$call.args$w
+group <- rep(1L, m)
+if (identical(object$call.args$scope, "block") && is.matrix(w)) {
+	group <- 1:m
+	linked <- (w + t(w) != 0)
+	repeat {
+		group.old <- group
+		for (i in 1:m) 
+			group[i] <- min(group[linked[i,] | (1:m) == i])
+		if (identical(group, group.old)) break
+	}
+}
+
+## Align signs
+cpfun <- function(x, y) sum(x * y)
+flip <- FALSE
+for (l in 1:r) {
+	cp <- numeric(m)
+	for (i in 1:m) 
+		cp[i] <- prod(mapply(cpfun, v[[i,l]], vref[[i,l]]))
+	for (g in unique(group)) {
+		idx <- which(group == g)
+		if (sum(cp[idx]) >= 0) next
+		flip <- TRUE
+		for (i in idx) {
+			v[[i,l]][[1]] <- -v[[i,l]][[1]]
+			object$block.score[,i,l] <- -object$block.score[,i,l]
+		}
+	}
+}
+if (flip) {
+	dim(v) <- dim(object$v)
+	object$v <- v
+	object$global.score[] <- apply(object$block.score, c(1,3), mean)
+}
+object
+}
+
+
+
+
+########################################
+# Function to convert a corrected 
+# covariance matrix to a correlation 
+# matrix when this is meaningful
+########################################
+
+# A corrected (bias-adjusted) covariance matrix may fail to be positive 
+# semidefinite. In this case, the associated "correlations" can be larger
+# than 1 in absolute value and the result is reported as unavailable (NA).  
+
+cov2cor.psd <- function(x, tol = 1e-8)
+{
+x <- as.matrix(x)
+eigval <- eigen((x + t(x)) / 2, symmetric = TRUE, only.values = TRUE)$values
+if (any(diag(x) <= 0) || min(eigval) < -tol * max(abs(eigval))) {
+	x[] <- NA_real_
+	return(x)
+}
+cov2cor(x)
+}

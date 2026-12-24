@@ -200,6 +200,52 @@ run.bootstrap.ci.tests <- function(ns, stop.on.failure = TRUE) {
             }
         })
     }
+    check("unavailable correlations between global scores", {
+        original <- list(block.score.cor = matrix(.5, 1L, 3L),
+                         global.score.cor = c(.1, .2, .3))
+        replicas <- lapply(c(-.03, -.01, .01, .03, NA), function(delta) {
+            list(block.score.cor = original$block.score.cor,
+                 global.score.cor = original$global.score.cor+delta)
+        })
+        capture <- function(object) {
+            warned <- character()
+            value <- withCallingHandlers(ci(object), warning = function(w) {
+                warned <<- c(warned, conditionMessage(w))
+                invokeRestart("muffleWarning")
+            })
+            list(value = value$global.score.cor, warned = warned)
+        }
+        ## Intervals use the replicates where the correlations are available.
+        actual <- capture(list(original = original, bootstrap = replicas))
+        expected <- expected.ci(original$global.score.cor,
+            vapply(replicas[1:4], function(x) x$global.score.cor, numeric(3)))
+        stopifnot(length(actual$warned) == 1L, grepl("1 of 5", actual$warned),
+                  attr(actual$value, "nvalid") == 4L)
+        for (name in types) for (bound in 1:2)
+            equal(actual$value[[name]][,,bound], triangle(expected[[name]][,bound], 3L, FALSE))
+        equal(actual$value$bias, triangle(expected$bias, 3L, FALSE, 0))
+        equal(actual$value$se, triangle(expected$se, 3L, FALSE, 0))
+        ## No interval without an original estimate or a valid replicate.
+        missing <- original; missing$global.score.cor[] <- NA_real_
+        for (object in list(list(original = missing, bootstrap = replicas),
+                            list(original = original, bootstrap = replicas[5]))) {
+            actual <- capture(object)
+            stopifnot(length(actual$warned) == 1L)
+            for (name in types) {
+                stopifnot(identical(dim(actual$value[[name]]), c(3L, 3L, 2L)),
+                          all(is.na(actual$value[[name]][c(2, 3, 6, 11, 12, 15)])))
+            }
+        }
+        ## Other non-finite values are still rejected.
+        bad <- list(original = original, bootstrap = replicas)
+        bad$bootstrap[[2]]$global.score.cor[1] <- Inf
+        error <- tryCatch({ci(bad); NULL}, error = conditionMessage)
+        stopifnot(!is.null(error), grepl("[Rr]eplicate 2", error))
+        bad <- list(original = original, bootstrap = replicas)
+        bad$bootstrap[[5]]$block.score.cor[1] <- NA
+        error <- tryCatch({ci(bad); NULL}, error = conditionMessage)
+        stopifnot(!is.null(error), grepl("[Rr]eplicate 5", error))
+    })
     check("failed and malformed bootstrap replicates are identified", {
         original <- list(noise.cov = list(c(1,0,1)))
         valid <- list(original = original, bootstrap = list(original, original))
