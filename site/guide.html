@@ -1,0 +1,185 @@
+<header class="top"><div class="wrap">{{nav:guide}}<h1>Guide</h1></div></header>
+<div class="wrap book">
+<div class="toc"><nav-toc></nav-toc></div>
+<main class="text">
+
+<section id="install"><h2>Install</h2>
+<sh>remotes::install_github("Yiming-S/tensorMCCA", subdir = "tensorMCCA")</sh>
+<p>Or, with the package <code>pak</code>:</p>
+<sh>pak::pak("Yiming-S/tensorMCCA/tensorMCCA")</sh>
+</section>
+
+<section id="data"><h2>Arrange your data</h2>
+<p>Pass a list with one array per dataset. The <strong>last dimension</strong> of every array is the individuals (subjects, trials, samples), in the same order everywhere. The other dimensions are up to each dataset.</p>
+<p>If your data have the trials first, move that dimension to the end:</p>
+<r>
+library(tensorMCCA)
+
+set.seed(1)
+eeg <- array(rnorm(60 * 8 * 50), c(60, 8, 50))   # 60 trials × 8 channels × 50 times
+behavior <- matrix(rnorm(60 * 4), 60, 4)         # 60 trials × 4 measures
+
+mydata <- list(aperm(eeg, c(2, 3, 1)), t(behavior))
+str(mydata)
+</r>
+<p>The rest of this guide uses simulated data, so that the right answer is known: 100 individuals, three datasets (6 variables, an 8 × 10 array, a 4 × 5 × 6 array) and <strong>two</strong> shared components.</p>
+<r>
+set.seed(2)
+sim <- simulate.factor.model.cov(n = 100, p = list(6, c(8, 10), c(4, 5, 6)),
+  r = 2, score.cov = c(6, 3), noise.cov = 1)
+x <- sim$x
+str(x)
+</r>
+<h3>Before you fit</h3>
+<ul>
+<li>Centering is done for you.</li>
+<li>Scaling is not. With covariances, a dataset with large values dominates. Put the datasets on a common scale first, for instance by dividing each one by its standard deviation, or use correlations.</li>
+<li>Missing values are not accepted. Remove or fill them first.</li>
+</ul>
+</section>
+
+<section id="fit"><h2>Fit</h2>
+<p>Ask for a few more components than you expect; the next step tells you how many to keep.</p>
+<r>
+fit <- mcca.cov(x, r = 4)
+round(fit$objective, 2)
+</r>
+<p><code>fit$objective</code> is the sum of the covariances between the scores of the datasets, for each component, in decreasing order. Here it drops sharply after the second one.</p>
+</section>
+
+<section id="components"><h2>Choose the number of components</h2>
+<p>Would components this strong appear if the datasets had nothing in common? The permutation test shuffles the individuals separately in each dataset, fits again, and compares.</p>
+<r>
+test <- permutation.test(x, fit, nperm = 99, parallel = FALSE)
+test$pval.corrected
+</r>
+<fig name="permutation" alt="Objective values of four components for 99 permuted datasets and for the data. The data are far above the permuted values for components 1 and 2 and among them for components 3 and 4.">The objective value of the data (black) against 99 permuted copies (gray). Components 1 and 2 are far outside what chance gives. Components 3 and 4 are not.</fig>
+<p>Keep the components up to the first large p-value. Here that is two, which is the truth for these data.</p>
+<r>
+fit <- mcca.cov(x, r = 2)
+</r>
+<p>With <code>nperm = 99</code> the smallest possible p-value is 1/100 = 0.01. Use more permutations if you need finer ones.</p>
+</section>
+
+<section id="read"><h2>Read the result</h2>
+<h3>Weights: what the component looks like</h3>
+<p><code>fit$v[[i, l]]</code> holds the weights of dataset <code>i</code> for component <code>l</code>, as a list with one vector per mode.</p>
+<r>
+v <- fit$v[[2, 1]]        # dataset 2 (8 × 10), component 1
+round(v[[1]], 2)          # rows
+round(v[[2]], 2)          # columns
+</r>
+<fig name="weights" alt="Weights of dataset 2 for component 1: a bar profile for the 8 rows, a bar profile for the 10 columns, and the 8 by 10 dot pattern given by their product.">The two vectors at the edges, and the 8 × 10 pattern they stand for. Black is positive, white is negative, and the size of a dot is the size of the weight.</fig>
+<p>Look at the largest values: they tell you which rows and which columns carry the shared signal. Changing the sign of a component in all datasets at once changes nothing, so compare signs within a component, not between fits.</p>
+
+<h3>Scores: where each individual stands</h3>
+<p><code>fit$block.score</code> has the dimensions individuals × datasets × components. If a component is truly shared, an individual with a high score in one dataset has a high score in the others.</p>
+<r>
+round(cor(fit$block.score[, , 1]), 2)          # component 1
+</r>
+<fig name="scores" alt="Three scatter plots of the scores of component 1, one for each pair of datasets. All three show a strong positive relation.">Scores of component 1 for the 100 individuals, for each pair of datasets.</fig>
+<p><code>fit$global.score</code> is the average over the datasets: one number per individual and component, ready to relate to other variables.</p>
+</section>
+
+<section id="precision"><h2>Measure the precision</h2>
+<p>The bootstrap resamples the individuals, fits again each time, and gives confidence intervals.</p>
+<r>
+set.seed(1)
+boot <- mcca.boot(x, fit, target = "v", nboot = 200, parallel = FALSE)
+ci <- mcca.boot.ci(boot, level = 0.95, type = "percentile")
+round(ci$v[[1, 1]]$percentile, 2)              # dataset 1, component 1
+</r>
+<fig name="intervals" alt="95 percent bootstrap intervals for the six weights of dataset 1 in component 1.">95% intervals for the six weights of dataset 1 in component 1: estimate, lower and upper bound. {{intervals}}</fig>
+<p>For a dataset with several modes the intervals are for the entries of the weight array, so <code>ci$v[[2, 1]]$percentile</code> has the dimensions 8 × 10 × 2. Other targets are <code>"score.cov"</code>, <code>"score.cor"</code>, <code>"noise.cov"</code> and <code>"noise.cor"</code>.</p>
+<p>If two components have a similar strength, some bootstrap samples find them in the other order, and the intervals get wide.</p>
+</section>
+
+<section id="options"><h2>Choose the method</h2>
+<h3>Covariance or correlation</h3>
+<p><code>mcca.cov</code> favors directions with a large variance and also works when there are more variables than individuals. <code>mcca.cor</code> ignores variance and does not depend on the units, but needs many more individuals than variables. When two datasets have together more variables than there are individuals, its solution is not unique.</p>
+<r>
+set.seed(1)
+big <- simulate.factor.model.cov(n = 300, p = list(5, c(4, 5), c(5, 4, 4)),
+  r = 2, score.cov = c(4, 2), noise.cov = 1)
+fit.cor <- mcca.cor(big$x, r = 2)
+round(cor(fit.cor$block.score[, , 1]), 2)
+</r>
+<div class="note"><p><strong>Check later components of <code>mcca.cor</code>.</strong> With tensors and the default <code>ortho = "score"</code>, it can return a component whose scores are still correlated with those of an earlier one. This shows whether it happened, for each dataset:</p></div>
+<r>
+s <- canon.scores(big$x, fit.cor$v)
+round(sapply(1:3, function(i) cor(s[, i, 1], s[, i, 2])), 3)
+</r>
+<p>All values should be 0. If they are not, use <code>ortho = "weight"</code> or another <code>init</code>. The <a href="https://yiming-s.github.io/tensorMCCA-py/">Python version</a> does not have this problem.</p>
+
+<h3>What makes the components different</h3>
+<p>By default the scores of two components are meant to be uncorrelated (<code>ortho = "score"</code>). With <code>ortho = "weight"</code> their weights are orthogonal instead. With tensors, the second choice can find stronger later components, so it is worth comparing:</p>
+<r>
+fit.w <- mcca.cov(x, r = 2, ortho = "weight")
+round(fit$objective, 2)
+round(fit.w$objective, 2)
+</r>
+
+<h3>All main options</h3>
+<div class="scroll"><table>
+<tr><th>Option</th><th>Values, default first</th><th>Meaning</th></tr>
+<tr><td><code>ortho</code></td><td><code>"score"</code>, <code>"weight"</code></td><td>Components with uncorrelated scores, or with orthogonal weights.</td></tr>
+<tr><td><code>scope</code></td><td><code>"block"</code>, <code>"global"</code></td><td>Constraints on each dataset, or on all of them together. For <code>mcca.cov</code>.</td></tr>
+<tr><td><code>w</code></td><td>a number or a matrix</td><td>Importance of each pair of datasets. By default <code>mcca.cov</code> counts all pairs of different datasets; <code>mcca.cor</code> also counts the variances.</td></tr>
+<tr><td><code>init</code></td><td><code>"cca"</code>, <code>"svd"</code>, <code>"random"</code></td><td>Starting point. You can also pass weights.</td></tr>
+<tr><td><code>optim</code></td><td><code>"bca"</code>, <code>"grad.scale"</code>, <code>"grad.rotate"</code></td><td>Algorithm. The default suits most uses.</td></tr>
+<tr><td><code>maxit</code>, <code>tol</code></td><td>1000, 1e-6</td><td>When to stop.</td></tr>
+</table></div>
+</section>
+
+<section id="check"><h2>Check a fit</h2>
+<p>The algorithm climbs to a maximum near its starting point, which may not be the highest one. Two checks are cheap. First, try other starting points and keep the best:</p>
+<r>
+set.seed(1)
+starts <- replicate(20, mcca.cov(x, r = 1, init = "random")$objective)
+round(c(best = max(starts), fit = fit$objective[1]), 2)
+</r>
+<p>Second, <code>kkt</code> measures how far the solution is from satisfying the optimality conditions. Compared with the size of the gradient, the residual should be small. This check is meant for fits with <code>ortho = "weight"</code>, or for the first component.</p>
+<r>
+k <- kkt(x, fit.w)
+sqrt(colSums(k$residuals^2)) < 0.001 * sqrt(colSums(k$grad.objective^2))
+</r>
+</section>
+
+<section id="speed"><h2>Repeat and speed up</h2>
+<ul>
+<li>Call <code>set.seed()</code> before <code>mcca.boot</code>, a random start or a simulation to get the same result again. <code>permutation.test</code> always uses the same permutations.</li>
+<li><code>permutation.test</code> and <code>mcca.boot</code> run in parallel once you register a backend, for example <code>doParallel::registerDoParallel(4)</code>. Without one, set <code>parallel = FALSE</code>.</li>
+<li>Start with few permutations to see how many components matter, then test only those with many.</li>
+</ul>
+</section>
+
+<section id="errors"><h2>When something goes wrong</h2>
+<div class="scroll"><table>
+<tr><th>Message</th><th>What to do</th></tr>
+<tr><td>All components of 'x' must have the same dimension in the last mode.</td><td>The individuals are not in the last dimension, or their number differs. Look at <code>str(x)</code>, then use <code>aperm</code>.</td></tr>
+<tr><td>is.list(x) is not TRUE</td><td>You passed one array. Put the datasets in a list; at least two are needed.</td></tr>
+<tr><td>The data arrays in 'x' must not contain NA or NaN values.</td><td>Remove the individuals with missing values from all datasets, or fill the values.</td></tr>
+<tr><td>The gradient-based methods do not support orthogonality constraints on canonical scores …</td><td>With several components, add <code>ortho = "weight"</code>, or use the default <code>optim = "bca"</code>.</td></tr>
+</table></div>
+</section>
+
+<section id="functions"><h2>All functions</h2>
+<p>Each one has a help page with examples: <code>?mcca.cov</code>, or <code>help(package = "tensorMCCA")</code> for the list.</p>
+<div class="scroll"><table>
+<tr><th>To</th><th>Use</th></tr>
+<tr><td>fit</td><td><code>mcca.cov</code>, <code>mcca.cor</code></td></tr>
+<tr><td>choose the number of components</td><td><code>permutation.test</code></td></tr>
+<tr><td>get confidence intervals</td><td><code>mcca.boot</code>, <code>mcca.boot.ci</code></td></tr>
+<tr><td>check a fit</td><td><code>kkt</code>, <code>hessian</code></td></tr>
+<tr><td>choose a starting point</td><td><code>mcca.init.cca</code>, <code>mcca.init.svd</code>, <code>mcca.init.random</code></td></tr>
+<tr><td>apply weights to data</td><td><code>canon.scores</code>, <code>scale.v</code>, <code>check.arguments</code></td></tr>
+<tr><td>evaluate the objective</td><td><code>objective.cov</code>, <code>objective.cor</code>, <code>objective.gradient</code></td></tr>
+<tr><td>simulate</td><td><code>simulate.factor.model.cov</code>, <code>simulate.factor.model.cor</code>, <code>simulate.v</code></td></tr>
+<tr><td>work with tensors</td><td><code>outer.prod</code>, <code>tnsr.vec.prod</code>, <code>tnsr.mat.prod</code>, <code>tnsr.rk1</code>, <code>tnsr3d.rk1</code>, <code>tnsr.rk1.expand</code>, <code>tnsr.rk1.nrm</code>, <code>tnsr.rk1.cp</code>, <code>hosvd</code></td></tr>
+</table></div>
+<h3>The same in Python</h3>
+<p>The <a href="https://yiming-s.github.io/tensorMCCA-py/guide.html">Python version</a> has the same functions with underscores in place of dots, and <a href="https://yiming-s.github.io/tensorMCCA-py/guide.html">its own guide</a> with the same steps.</p>
+</section>
+
+</main>
+</div>
