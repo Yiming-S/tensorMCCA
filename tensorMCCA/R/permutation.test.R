@@ -4,6 +4,23 @@ if (!is.numeric(nperm) || length(nperm) != 1L || !is.finite(nperm) ||
 	nperm < 1 || nperm != floor(nperm))
 	stop("'nperm' must be a positive integer.")
 
+## The permutations use fixed seeds (one per permutation), which makes the 
+## results the same for all parallel backends. Leave the state of the random 
+## number generator of the caller as it is.  
+if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+	rng.state <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
+	on.exit(assign(".Random.seed", rng.state, envir = globalenv()))
+} else {
+	on.exit(if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+		rm(".Random.seed", envir = globalenv()))
+}
+
+## Numeric vectors are datasets with a single feature
+for (i in seq_along(x)) {
+	if (is.vector(x[[i]]) && !is.list(x[[i]])) 
+		dim(x[[i]]) <- c(1L, length(x[[i]]))
+}
+
 ## Prepare MCCA
 test <- check.arguments(x)
 dimx <- lapply(x, dimfun)
@@ -94,9 +111,21 @@ if (!is.null(v0)) {
 			v0[,l] <- tnsr.rk1.mat.prod(v = v0[,l],
 				mat = cnstr$mat, modes = cnstr$modes)
 		} else if (scope == "block") {	
-			v0[,l] <- tnsr.rk1.ortho(v0[,l], 
-				ortho.cnstr[,1:(l-1),drop=FALSE], 100L, 1e-6)
+			for (i in 1:m) 
+				v0[[i,l]] <- project.start(v0[[i,l]], 
+					ortho.cnstr[i,1:(l-1),drop=FALSE])
 		} # global constraints are enforced jointly by the optimization
+		## Starting values removed by the orthogonality constraints 
+		## are replaced by other ones that satisfy these constraints
+		if (scope == "block") {
+			for (i in 1:m) {
+				if (any(unlist(v0[[i,l]]) != 0)) next
+				pil <- sapply(v0[[i,l]], length)
+				v0[[i,l]] <- if (ortho == "weight") {
+					lapply(pil, function(len) rep(1, len)) 
+				} else feasible.start(pil, ortho.cnstr[i,1:(l-1),drop=FALSE])
+			}
+		}
 		v0[,l] <- scale.v(v0[,l], scale.type, scope, xdfl[,l-1], FALSE)
 	}
 	object$call.args$init.val <- v0
@@ -151,6 +180,42 @@ list(pval.corrected = pval.corrected,
 }
 
 
+
+
+
+
+## Internal functions for the starting values of one dataset under 
+## orthogonality constraints, given as a list matrix with one row ('ortho')
+
+# Rank-1 tensor close to the rank-1 tensor 'v' (list of vectors) and 
+# orthogonal to the tensors in 'ortho'. Zero vectors if there is none.  
+project.start <- function(v, ortho)
+{
+p <- sapply(v, length)
+out <- tryCatch(unlist(tnsr.rk1.ortho(list(v), ortho, 100L, 1e-6), FALSE), 
+	error = function(e) NULL)
+out <- lapply(out, as.numeric)
+if (length(out) != length(p) || !all(is.finite(unlist(out))))
+	out <- lapply(p, numeric)
+out
+}
+
+# Nonzero rank-1 tensor of dimensions 'p' orthogonal to the tensors in
+# 'ortho'. Zero vectors if no such tensor is found.
+feasible.start <- function(p, ortho)
+{
+candidates <- list(lapply(p, function(len) rep(1, len)))
+for (j in seq_len(prod(p))) {
+	idx <- arrayInd(j, p)
+	candidates[[j+1L]] <- lapply(seq_along(p), 
+		function(k) replace(numeric(p[k]), idx[k], 1))
+}
+for (v in candidates) {
+	v <- project.start(v, ortho)
+	if (any(unlist(v) != 0)) return(v)
+}
+lapply(p, numeric)
+}
 
 
 

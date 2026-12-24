@@ -46,6 +46,73 @@ check("the number of permutations must be a positive integer", {
         parallel = FALSE)$pval.uncorrected) == 1)
 })
 
+check("numeric vectors are datasets with a single feature", {
+    for (vec in list(list(z + 2 * u, rbind(2 * z + u, u)), 
+                     list(rbind(2 * z + u, u), z + 2 * u))) {
+        mat <- lapply(vec, function(a) if (is.vector(a)) rbind(a) else a)
+        pv <- permutation.test(vec, mcca.cov(vec), nperm = 5, parallel = FALSE)
+        pm <- permutation.test(mat, mcca.cov(mat), nperm = 5, parallel = FALSE)
+        equal(pv$objective.perm, pm$objective.perm)
+        equal(pv$pval.uncorrected, pm$pval.uncorrected)
+    }
+})
+
+check("the random number generator of the caller is left unchanged", {
+    x <- list(rbind(z, u), rbind(z, 2 * u))
+    fit <- mcca.cov(x)
+    set.seed(5)
+    expected <- runif(3)
+    set.seed(5)
+    first <- permutation.test(x, fit, nperm = 4, parallel = FALSE)
+    stopifnot(identical(runif(3), expected))
+    ## The permutations do not depend on the seed of the caller
+    set.seed(99)
+    equal(permutation.test(x, fit, nperm = 4, parallel = FALSE)$objective.perm, 
+        first$objective.perm)
+    ## No seed is created if there was none
+    rm(".Random.seed", envir = globalenv())
+    invisible(permutation.test(x, fit, nperm = 2, parallel = FALSE))
+    stopifnot(!exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+    ## Data generated in a loop are different in each iteration
+    first.value <- vapply(1:3, function(k) {
+        data <- list(matrix(rnorm(8), 2), matrix(rnorm(8), 2))
+        invisible(permutation.test(data, mcca.cov(data), nperm = 2, parallel = FALSE))
+        data[[1]][1]
+    }, numeric(1))
+    stopifnot(length(unique(first.value)) == 3)
+})
+
+check("starting values removed by the constraints are replaced", {
+    e1 <- c(1, 0)
+    e2 <- c(0, 1)
+    D <- array(0, c(2, 2, 4))
+    D[1, 1, ] <- 3 * z
+    D[2, 2, ] <- u
+    x <- list(D, D)
+    first <- rep(list(list(e1, e1)), 2)
+    second <- rep(list(list(e2, e2)), 2)
+    removed <- second
+    removed[[1]] <- first[[1]] # direction of the first component
+    for (w in list(1 - diag(2), 1)) {
+        f <- mcca.cov(x, w = w, r = 2, init = cbind(first, removed))
+        g <- mcca.cov(x, w = w, r = 2, init = cbind(first, second))
+        equal(f$objective, g$objective)
+        pf <- permutation.test(x, f, nperm = 5, parallel = FALSE)$objective.perm
+        pg <- permutation.test(x, g, nperm = 5, parallel = FALSE)$objective.perm
+        stopifnot(all(is.finite(pf)), identical(dim(pf), c(5L, 2L)))
+        equal(pf, pg)
+    }
+    ## Same starting value for two components, random data
+    set.seed(3)
+    x <- replicate(2, array(rnorm(90), c(3, 3, 10)), simplify = FALSE)
+    fit <- mcca.cov(x, r = 2, init = "svd")
+    for (ortho in c("score", "weight")) {
+        again <- mcca.cov(x, r = 2, ortho = ortho, init = cbind(fit$v[, 1], fit$v[, 1]))
+        stat <- permutation.test(x, again, nperm = 3, parallel = FALSE)$objective.perm
+        stopifnot(all(is.finite(stat)))
+    }
+})
+
 check("serial and foreach runs give the same statistics and p-values", {
     suppressMessages(library(foreach))
     registerDoSEQ()
