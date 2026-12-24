@@ -4,7 +4,10 @@
 \title{Initialize TMCCA Optimization by SVD}
 
 \description{
-%%  ~~ A concise (1-5 lines) description of what the function does. ~~
+This function calculates a starting point for TMCCA by: 
+(i) matricizing and concatenating the datasets, 
+(ii) calculating the leading singular vector of the concatenated data (or the leading eigenvector of the associated weighted covariance matrix if the objective weights do not factorize), 
+and (iii) approximating the part of this vector associated with each dataset by a rank-1 tensor. 
 }
 
 \usage{

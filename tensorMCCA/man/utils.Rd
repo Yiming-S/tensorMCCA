@@ -13,41 +13,41 @@ as well as expanding tensors from list format to array.
 }
 
 \usage{
-tnsr.rk1.cp(v, v2 = NULL)
+tnsr.rk1.cp(v1, v2 = NULL)
 tnsr.rk1.expand(v)
 tnsr.rk1.nrm(v, norm = c("block", "global"))
 }
 
 \arguments{
-  \item{v}{
-list of lists in vector or matrix format. Each sublist must contain numeric vectors whose outer product form a rank-1 tensor.   
+  \item{v, v1}{
+list of lists in vector or matrix format. Each sublist must contain numeric vectors whose outer product form a rank-1 tensor. In matrix format, the rows correspond to datasets and the columns to canonical components.   
 }
-\item{v2}{optional list. If specified, must have the same dimensions as \code{v}.}
+\item{v2}{optional list. If specified, must have the same dimensions as \code{v1}.}
 
 \item{norm}{
-character: type of norm to be calculated. For \code{block} 
+character: type of norm to be calculated. For \code{block}, the norm of each tensor. For \code{global}, the square root of the average of the squared norms across the rows of \code{v}, calculated for each column of \code{v}. 
 }
 }
 \details{
-In function \code{tnsr.rk1.cp}, if \code{v} is a (list) matrix, 
+In function \code{tnsr.rk1.cp}, if \code{v1} is a (list) matrix, 
 all sublists of a given row must specify tensors of the same dimensions. 
-That is, for each row \eqn{i}, the lists \code{x[[i,1]]}, \code{x[[i,2]]}, etc, 
+That is, for each row \eqn{i}, the lists \code{v1[[i,1]]}, \code{v1[[i,2]]}, etc, 
 must contain the same number of vectors and these vectors must have the same length. 
-If \code{v2} is \code{NULL}) and \code{v} is a (list) vector, \code{tnsr.rk1.cp} returns the squared norms of the tensors specified by \code{v}. 
-If \code{v2} is \code{NULL}) and \code{v} is a (list) matrix of dimensions \eqn{m}-by-\eqn{r}, \code{tnsr.rk1.cp} returns an array of dimensions \eqn{r}-by-\eqn{r}-by-\eqn{m} whose entry \eqn{(k,l,i)} is the inner product between tensors \code{v[[i,k]]} and \code{v[[i,l]]}. If \code{v2} is not \code{NULL}, its dimensions must match those of \code{v}. In this case, \code{tnsr.rk1.cp} returns an array of same dimensions as \code{v} containing the inner products between \code{v[[i]]} and \code{v2[[i]]}. 
+If \code{v2} is \code{NULL} and \code{v1} is a (list) vector of length \eqn{m}, \code{tnsr.rk1.cp} returns the squared norms of the tensors specified by \code{v1}, as an array of dimensions 1-by-1-by-\eqn{m}. 
+If \code{v2} is \code{NULL} and \code{v1} is a (list) matrix of dimensions \eqn{m}-by-\eqn{r}, \code{tnsr.rk1.cp} returns an array of dimensions \eqn{r}-by-\eqn{r}-by-\eqn{m} whose entry \eqn{(k,l,i)} is the inner product between tensors \code{v1[[i,k]]} and \code{v1[[i,l]]}. If \code{v2} is not \code{NULL}, its dimensions must match those of \code{v1}. In this case, \code{tnsr.rk1.cp} returns an array of same dimensions as \code{v1} containing the inner products between \code{v1[[i]]} and \code{v2[[i]]}. 
 
 Function \code{tnsr.rk1.expand} expands each sublist in \code{v} into a rank-1 tensor by calculating the outer product of its elements. For example, if \code{v[[i]]} is a list of 3 numerical vectors of respective lengths 2, 3, and 4, the associated output will be an array of dimensions 2-by-3-by-4. 
 
-Function \code{tnsr.rk1.nrm} calculates the norm of each tensor specified by \code{v} if \code{norm} is \code{block}. If \code{norm} is \code{global}, \code{v} is treated as a matrix and \code{tnsr.rk1.nrm} returns the square root of the average of the squared tensor norms for each row in \code{v}. That is, for each row \eqn{i}, the squared norms of the rank-1 tensors (specified by) \code{v[[i,1]], ..., v[[i,NCOL(v)]]} are calculated, averaged, and finally square-rooted. 
+Function \code{tnsr.rk1.nrm} calculates the norm of each tensor specified by \code{v} if \code{norm} is \code{block}. If \code{norm} is \code{global}, \code{tnsr.rk1.nrm} returns the square root of the average of the squared tensor norms for each column of \code{v}. That is, for each column \eqn{l}, the squared norms of the rank-1 tensors (specified by) \code{v[[1,l]], ..., v[[NROW(v),l]]} are calculated, averaged, and finally square-rooted. If \code{v} is a (list) vector, it is treated as a single column and a single number is returned. This is the norm used in the global scaling constraints of \code{\link{mcca.cov}}. 
 
 }
 
 \value{
-\code{tnsr.rk1.cp} returns a numerical vector or array depending on the dimensions of \code{v}.  
+\code{tnsr.rk1.cp} returns a numerical vector or array depending on the dimensions of \code{v1}.  
 
 \code{tnsr.rk1.expand} returns a list of same length and dimensions as \code{v}. The elements of that list are arrays whose dimensions match the length of the associated vectors in \code{v}.
 
-\code{tnsr.rk1.norm} returns a numerical array of tensor norms eith same dimensions as \code{v} if \code{norm} equals \code{block}; otherwise it returns a numerical vector of average norms (one for each row in \code{v}). 
+\code{tnsr.rk1.nrm} returns a numerical array of tensor norms with same dimensions as \code{v} if \code{norm} equals \code{block}; otherwise it returns a numerical vector of average norms (one for each column in \code{v}). 
 }
 
 
@@ -92,6 +92,6 @@ nrm <- tnsr.rk1.nrm(v, "block")
 nrm2 <- matrix(sapply(tnsr, function(x) sqrt(sum(x^2))), 2, 3)
 stopifnot(isTRUE(all.equal(nrm, nrm2)))
 global.nrm <- tnsr.rk1.nrm(v, "global")
-stopifnot(isTRUE(all.equal(global.nrm, sqrt(rowMeans(nrm^2)))))
+stopifnot(isTRUE(all.equal(global.nrm, sqrt(colMeans(nrm^2)))))
 }
 

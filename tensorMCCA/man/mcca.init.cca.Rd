@@ -24,7 +24,7 @@ mcca.init.cca(x, w = NULL, objective = c("cov", "cor"), scope = c("block",
 \item{scope}{Apply scaling constraints to canonical weights separately for each dataset (\code{block}) or across datasets (\code{global})?}
 \item{k}{Rank of truncated SVD to approximate each dataset. Default = \code{NULL} (full SVD).}
 \item{optim}{
-Type of search in a (possibly large) space of candidate solutions: \code{exhaustive} or \code{approximate}.}
+Type of search in a (possibly large) space of candidate solutions: \code{exact} (all combinations of candidates are examined) or \code{greedy} (approximate search).}
 \item{maxit}{Maximum number of iterations in rank-1 tensor approximation.}
 \item{tol}{Numerical tolerance in rank-1 tensor approximation.}
 }
@@ -32,8 +32,8 @@ Type of search in a (possibly large) space of candidate solutions: \code{exhaust
 \details{
 It can be useful to set \code{k} to a small-to-moderate value if one or several datasets are very big.
 
-By default, \code{optim} is set to \code{exhaustive} if \eqn{m \le 5} and to 
-\code{approximate} otherwise, where \eqn{m} is the length of \code{x}, i.e. the number of datasets.
+By default, \code{optim} is set to \code{exact} if \eqn{m \le 5} and to 
+\code{greedy} otherwise, where \eqn{m} is the length of \code{x}, i.e. the number of datasets.
 }
 
 
