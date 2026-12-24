@@ -202,7 +202,7 @@ for (i in 1:m) {
 		noise <- if (k == 0) {
 			numeric(pp[i] * n) 
 		} else { 
-			sweep(eig$vectors[,1:k], 2, sqrt(eig$values[1:k]), "*") %*% 
+			sweep(eig$vectors[,1:k,drop=FALSE], 2, sqrt(eig$values[1:k]), "*") %*% 
 			matrix(rnorm(n*k), k, n)
 		}
 	}
@@ -232,6 +232,9 @@ list(x = x, v = v, score = score)
 # X(i,t) = A(i) [sum(l=1:p(i)) (s(t,l) + e(i,t,l)) V(i,l)] 
 # with A(i) square root covariance operator and V(i,l) rank-1
 # var(s(t,l) + e(i,t,l)) = 1, s(t,l) = 0 for l > r
+# The scores returned by the function are the coefficients s(t,l) + e(i,t,l) 
+# of the tensors V(i,l), l = 1, ..., r. If these tensors are not orthonormal 
+# (ortho.v = "none"), the scores differ from the inner products < X(i,t), V(i,l) >. 
 
 simulate.factor.model.cor <- function(n, p, r, score.var, x.cov = NULL, 
 	ortho.v = c("cyclical", "random", "alldim", "maxdim", "none"),

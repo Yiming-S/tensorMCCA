@@ -258,9 +258,15 @@ if (r > 1) {
 		if (l == 1) {
 			a[,1] <- 1 / sqrt(mean(cp[,1,1]))
 		} else {
-			b <- cp[,1:(l-1),l] * a[,1:(l-1)]
-			a[,l] <- qr.Q(qr(b), complete = TRUE)[,l]
-			a[,l] <- 1 / sqrt(mean((a[,l] * cp[,l,l])^2))
+			b <- matrix(cp[,1:(l-1),l] * a[,1:(l-1)], m, l-1)
+			qrb <- qr(b)
+			if (qrb$rank == m) 
+				stop("Cannot make component ", l, " orthogonal to the ", 
+					"previous ones by rescaling: too few datasets.")
+			# Coefficients orthogonal to the columns of b ...
+			a[,l] <- qr.Q(qrb, complete = TRUE)[,qrb$rank+1]
+			# ... rescaled to have average squared norm equal to 1
+			a[,l] <- a[,l] / sqrt(mean(a[,l]^2 * cp[,l,l]))
 		}
 		for (i in 1:m) 
 			v[[i,l]][[1]] <- a[i,l] * v[[i,l]][[1]]
@@ -348,7 +354,10 @@ for (i in 1:m) {
 	qr2i <- qr(v2i)
 	rk1i <- qr1i$rank
 	rk2i <- qr2i$rank
-	cp <- crossprod(qr.Q(qr1i), qr.Q(qr2i))
+	# Only the first columns of the Q factors span the spaces of interest
+	cp <- crossprod(qr.Q(qr1i)[, seq_len(rk1i), drop = FALSE], 
+		qr.Q(qr2i)[, seq_len(rk2i), drop = FALSE])
+	if (rk1i + rk2i == 0) next # two null spaces: zero distance
 	# distance[i] <- sqrt(max(rk1i + rk2i - 2 * sum(cp^2), 0))
 	distance[i] <- max(rk1i + rk2i - 2 * sum(cp^2), 0) / (rk1i + rk2i)
 }

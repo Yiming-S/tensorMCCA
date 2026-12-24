@@ -67,6 +67,8 @@ A LIST with components
 \item{score}{Array of scores/factors of size \eqn{n\times m\times r}{(n,m,r)} where \eqn{n} is the last integer of each element in \code{dimx} (number of samples).}
 }
 
+Note: the scores are the coefficients of the canonical weight tensors in the model equations above. In other words, the signal part of \code{x[[i]]} for the \eqn{t}th case is the sum over \eqn{l} of \code{score[t,i,l]} times the rank-1 tensor specified by \code{v[[i,l]]}. The scores coincide with the inner products between this signal and the canonical weight tensors only if the latter are orthonormal for each dataset. This is not the case in general if \code{ortho.v = "none"} or if \code{scale.v} differs from 1.
+
 Note: for the global factor model, the scores are identical along the second dimension (\eqn{s_{1t}^{(l)}=\ldots=s_{mt}^{(l)}:=s_{t}^{(l)}}{s(1,t,l)=...=s(m,t,l):=s(t,l)}). 
 }
 
