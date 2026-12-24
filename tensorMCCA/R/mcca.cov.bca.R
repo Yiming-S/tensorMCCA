@@ -111,11 +111,15 @@ m <- length(x) # number of datasets
 n <- tail(dimx[[1]], 1) # number of cases/subjects
 p <- mapply(head, dimx, d, SIMPLIFY = FALSE)
 
+## Work with scale-free objective weights 
+wmax <- max(w)
+w <- w / wmax
+
 ## Set up objective values
 objective <- numeric(maxit+1)
 objective[1] <- objective.internal(x, v, w)
 if (verbose) 
-	cat("\nIteration", 0, "Objective", objective[1])
+	cat("\nIteration", 0, "Objective", wmax * objective[1])
 # Starting value typically not feasible so don't show its objective value
 
 
@@ -134,13 +138,22 @@ if (sweep == "cyclical") {
 	group <- matrix(unlist(group), m, ngroups, byrow = TRUE)
 }
 
-## Vector norms
-nrm2v <- vector("list", m) 
-nrmt.mk <- numeric(m) # products of norms of canonical vectors
-# except for the one being optimized
+## Directions (unit-norm vectors) of the canonical vectors. If a canonical 
+## vector is zero, a direction is still needed to update the canonical 
+## vectors of the same dataset in the other modes: the previous direction 
+## is retained or, lacking one, a constant vector is used. 
+unitfun <- function(x, default) {
+	s <- max(abs(x))
+	if (s == 0) return(default)
+	x <- x / s # avoid underflow 
+	x / sqrt(sum(x^2))
+}
+dirs <- lapply(v, function(vi) lapply(vi, function(x) 
+	unitfun(x, rep(1 / sqrt(length(x)), length(x)))))
 
-## Test if the objective weights are separable
+## Test if the objective weights are separable, i.e. w = a a^T
 separable.w <- (qr(w)$rank == 1)
+wsep <- if (separable.w) sqrt(diag(w)) else rep(1, m)
 
 ## Ensure that orthogonality constraints are in matrix format
 if (!is.null(ortho)) {
@@ -155,10 +168,6 @@ for (it in 1:maxit) {
 	if (sweep == "random") {
 		group <- replicate(ngroups, sapply(d, sample.int, size = 1))
 	}	
-
-	## Calculate squared norms of canonical vectors
-	for (i in 1:m) 
-		nrm2v[[i]] <- sapply(v[[i]], function(x) sum(x^2))
 
 	for (g in 1:ngroups) {		
 
@@ -175,11 +184,9 @@ for (it in 1:maxit) {
 			vortho <- matrix(0, sum(pg), northo)	
 		for (i in 1:m) {
 			k <- group[i,g] # selected mode for optimization
-			tvprod <- tnsr.vec.prod(x[[i]], v[[i]][-k], 
+			tvprod <- tnsr.vec.prod(x[[i]], dirs[[i]][-k], 
 				(1:d[i])[-k]) # tensor-vector products	
-			nrmt.mk[i] <- sqrt(prod(nrm2v[[i]][-k]))
-			scale.i <- ifelse(separable.w, w[i], 1) / nrmt.mk[i]
-			tvprod <- scale.i * tvprod
+			tvprod <- wsep[i] * tvprod
 			rows <- start[i]:end[i]	
 			xv[rows,] <- tvprod
 
@@ -189,17 +196,15 @@ for (it in 1:maxit) {
 					if (d[i] == 1L) {
 						vortho[rows, l] <- ortho[[i,l]][[k]]	
 					} else {
-					iprod <- prod(mapply(cpfun, v[[i]][-k], 
+					iprod <- prod(mapply(cpfun, dirs[[i]][-k], 
 						ortho[[i,l]][-k]))
-					vortho[rows, l] <- ortho[[i,l]][[k]] * 
-						(iprod / nrmt.mk[i])
+					vortho[rows, l] <- ortho[[i,l]][[k]] * iprod
 					}
 				}
 			} else if (ortho.type == "score") {
 				for (l in 1:northo) {
-					tvprod <- tnsr.vec.prod(ortho[[i,l]], 
-						v[[i]][-k], (1:d[i])[-k])
-					vortho[rows, l] <- tvprod / nrmt.mk[i]
+					vortho[rows, l] <- tnsr.vec.prod(ortho[[i,l]], 
+						dirs[[i]][-k], (1:d[i])[-k])
 				}				
 			}	
 		}
@@ -260,8 +265,9 @@ for (it in 1:maxit) {
 		for (i in 1:m) {
 			k <- group[i,g]
 			idx <- start[i]:end[i]
-			v[[i]][[k]] <- vg[idx] * (sqrt(m) / nrmt.mk[i])
-			nrm2v[[i]][k] <- sum((v[[i]][[k]])^2)
+			v[[i]] <- dirs[[i]]
+			v[[i]][[k]] <- vg[idx] * sqrt(m)
+			dirs[[i]][[k]] <- unitfun(vg[idx], dirs[[i]][[k]])
 		}
 		
 		## Check scaling and orthogonality constraints
@@ -289,7 +295,7 @@ for (it in 1:maxit) {
 		check.args = FALSE)
 	objective[it+1] <- objective.internal(x, v, w)
 	if (verbose) 
-		cat("\nIteration", it, "Objective", objective[it+1])
+		cat("\nIteration", it, "Objective", wmax * objective[it+1])
 	
 	## Check convergence 
 	if (it > 1) {
@@ -301,8 +307,9 @@ for (it in 1:maxit) {
 
 #@@@@ ADD AN ORTHOGONALITY CHECK BEFORE RETURNING v
 
-list(v = v, objective = objective[it+1], 
-	iters = it, trace = objective[1:(it+1)])
+## Report objective values for the original objective weights
+list(v = v, objective = wmax * objective[it+1], 
+	iters = it, trace = wmax * objective[1:(it+1)])
 
 }
 

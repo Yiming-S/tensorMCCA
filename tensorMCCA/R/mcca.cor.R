@@ -237,6 +237,12 @@ if (!identical(o, 1:r)) {
 	iters <- iters[o]
 }
 
+## Make the saved constraints follow the returned order of the components 
+call.args$comp.order <- which(feasible)[o]
+if (!is.null(call.args$ortho.cnstr))
+	call.args$ortho.cnstr <- ortho.mode[, call.args$comp.order, 
+		call.args$comp.order, drop = FALSE]
+
 call.args$r <- r
 if (ortho == "score" && r > 1) 
 	call.args$ortho.cnstr <- ortho.cnstr

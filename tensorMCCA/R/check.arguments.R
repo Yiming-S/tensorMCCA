@@ -1,7 +1,7 @@
-check.arguments <- function(x, ...)
+check.arguments <- function(x, v = NULL, w = NULL, ...)
 {
 dots <- list(...)
-argnames <- c("v", "w", "r", "objective", "scope", "optim", "ortho")
+argnames <- c("r", "objective", "scope", "optim", "ortho")
 for (arg in argnames) assign(arg, dots[[arg]])
 
 ## Check argument types
@@ -49,7 +49,7 @@ if (length(v) > 0) {
 			"or length (if vector) equal to the length of 'x'.")
 	if (!is.matrix(v)) dim(v) <- c(m, NCOL(v))
 	d <- sapply(dimx, length) - 1L
-	p <- mapply(head, dimx, d)
+	p <- mapply(head, dimx, d, SIMPLIFY = FALSE)
 	for (i in 1:m) {
 		for (l in 1:NCOL(v)) {
 			if (length(v[[i, l]]) != d[i])
@@ -57,9 +57,9 @@ if (length(v) > 0) {
 				"must a list of length the number of dimensions ",
 				"of x[[", i, "]] minus 1.")
 			if (any(sapply(v[[i,l]], length) != p[[i]]))
-				stop("Component v[[", i, ",", l, "]][[", k, "]] ",
-				"must be a numerical vector of length ",
-				"dim(x[[", i, "]])[", k, "].")
+				stop("Component v[[", i, ",", l, "]] must be a list ",
+				"of numerical vectors whose lengths match the ", 
+				"dimensions of x[[", i, "]] (except the last).")
 		}
 	}		
 	if (any(is.na(unlist(v))) || any(is.nan(unlist(v))))

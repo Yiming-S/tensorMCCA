@@ -9,7 +9,7 @@ Check Data and Starting Points for TMCCA
 %%  ~~ A concise (1-5 lines) description of what the function does. ~~
 }
 
-\usage{check.arguments(x, v = NULL, w = NULL)}
+\usage{check.arguments(x, v = NULL, w = NULL, ...)}
 
 \arguments{
   \item{x}{
@@ -21,6 +21,7 @@ Canonical vectors (optional): list of lists of vectors/matrices.
 \item{w}{Objective weight matrix.
 	
 }
+\item{...}{Other arguments to check, passed by name: \code{r}, \code{objective}, \code{scope}, \code{optim}, \code{ortho}.}
 }
 
 \details{
