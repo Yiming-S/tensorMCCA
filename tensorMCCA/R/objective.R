@@ -35,6 +35,11 @@ sum(out)
 
 objective.cor <- function(x, v, w = NULL)
 {
+## Numeric vectors are datasets with a single feature
+for (i in seq_along(x)) {
+	if (is.vector(x[[i]]) && !is.list(x[[i]])) 
+		dim(x[[i]]) <- c(1L, length(x[[i]]))
+}
 test <- check.arguments(x, v, w)
 m <- length(x)
 r <- NCOL(v)
@@ -64,6 +69,11 @@ sum(out)
 
 objective.cov <- function(x, v, w = NULL)
 {
+## Numeric vectors are datasets with a single feature
+for (i in seq_along(x)) {
+	if (is.vector(x[[i]]) && !is.list(x[[i]])) 
+		dim(x[[i]]) <- c(1L, length(x[[i]]))
+}
 test <- check.arguments(x, v, w)
 m <- length(x)
 n <- tail(dim(x[[1]]), 1)
@@ -92,6 +102,21 @@ sum(out)
 
 objective.gradient <- function(x, v, w)
 {
+## Numeric vectors are datasets with a single feature
+for (i in seq_along(x)) {
+	if (is.vector(x[[i]]) && !is.list(x[[i]])) 
+		dim(x[[i]]) <- c(1L, length(x[[i]]))
+}
+
+## Several canonical components: one gradient per component, 
+## arranged like the canonical weights
+if (is.matrix(v) && ncol(v) > 1L) {
+	grad <- v
+	for (l in 1:ncol(v))
+		grad[,l] <- objective.gradient(x, v[,l], w)
+	return(grad)
+}
+
 dimx <- lapply(x, dim)
 d <- sapply(dimx, length) - 1L
 m <- length(x)

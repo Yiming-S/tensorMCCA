@@ -6,6 +6,12 @@
 
 kkt <- function(x, fit)
 {
+## Numeric vectors are datasets with a single feature
+for (i in seq_along(x)) {
+	if (is.vector(x[[i]]) && !is.list(x[[i]])) 
+		dim(x[[i]]) <- c(1L, length(x[[i]]))
+}
+
 ## Check compatibility of arguments
 test <- check.arguments(x, fit$v, fit$call.args$w)
 

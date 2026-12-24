@@ -8,6 +8,12 @@
 
 hessian <- function(x, fit, grad = NULL)
 {
+## Numeric vectors are datasets with a single feature
+for (i in seq_along(x)) {
+	if (is.vector(x[[i]]) && !is.list(x[[i]])) 
+		dim(x[[i]]) <- c(1L, length(x[[i]]))
+}
+
 ## Constraint gradients and Lagrange multipliers 
 if (is.null(grad)) grad <- kkt(x, fit)
 lambda <- grad$multipliers
@@ -21,12 +27,20 @@ H <- hessian.internal(x, fit, lambda)
 r <- fit$call.args$r
 projH <- vector("list", r)
 for (l in 1:r) {
-	svdl <- svd(grad[[l]], nu = pp, nv = 0)
-	keep <- 1:pp
-	rmv <- which(svdl$d > max(1e-14, svdl$d[1] * 1e-8))
-	if (length(rmv) > 0) keep <- keep[-rmv]
-	U <- if (length(keep) > 0) {
-		svdl$u[,keep,drop=FALSE] } else numeric(pp) 	
+	## The constraint gradients are first scaled to unit norm, so that the 
+	## number of independent constraints does not depend on the data units
+	G <- grad[[l]]
+	nrm <- sqrt(colSums(G^2))
+	G <- sweep(G[, nrm > 0, drop = FALSE], 2, nrm[nrm > 0], "/")
+	if (ncol(G) == 0) {
+		U <- diag(pp)
+	} else {
+		svdl <- svd(G, nu = pp, nv = 0)
+		rank <- sum(svdl$d > max(1e-14, svdl$d[1] * 1e-8))
+		## Basis of the orthogonal space: no column if this space is null 
+		keep <- if (rank < pp) (rank + 1L):pp else integer(0)
+		U <- svdl$u[, keep, drop = FALSE]
+	}
 	projH[[l]] <- crossprod(U, H[,,l] %*% U)
 }	
 

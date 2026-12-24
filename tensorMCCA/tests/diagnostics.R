@@ -200,6 +200,72 @@ check("diagnostics follow the order in which components were calculated", {
     stopifnot(sapply(kkt(x, fit)$grad.constraints, ncol) == 2 * (1:3))
 })
 
+check("numeric vectors are datasets with a single feature", {
+    for (vec in list(list(z + 2 * u, rbind(2 * z + u, u)), 
+                     list(rbind(2 * z + u, u), z + 2 * u))) {
+        mat <- lapply(vec, function(a) if (is.vector(a)) rbind(a) else a)
+        fv <- mcca.cov(vec)
+        fm <- mcca.cov(mat)
+        w <- 1 - diag(2)
+        equal(objective.cov(vec, fv$v), fv$objective)
+        equal(objective.cov(vec, fv$v), objective.cov(mat, fm$v))
+        equal(objective.cor(vec, fv$v), objective.cor(mat, fm$v))
+        equal(unlist(objective.gradient(vec, fv$v, w)), 
+            unlist(objective.gradient(mat, fm$v, w)))
+        gv <- kkt(vec, fv)
+        gm <- kkt(mat, fm)
+        equal(gv$grad.objective, gm$grad.objective)
+        equal(unlist(gv$multipliers), unlist(gm$multipliers))
+        equal(gv$residuals, gm$residuals)
+        hv <- hessian(vec, fv)
+        hm <- hessian(mat, fm)
+        equal(hv$H, hm$H)
+        stopifnot(identical(dim(hv$projH[[1]]), dim(hm$projH[[1]])))
+    }
+})
+
+check("objective gradient handles several components", {
+    set.seed(1)
+    x <- list(array(rnorm(60), c(2, 3, 10)), matrix(rnorm(40), 4))
+    w <- matrix(c(1, 2, 2, .5), 2)
+    for (r in 1:3) {
+        v <- matrix(lapply(1:(2 * r), function(k) 
+            if (k %% 2 == 1) list(rnorm(2), rnorm(3)) else list(rnorm(4))), 2, r)
+        ## Derivatives of the objective (sum over components)
+        expected <- finite.diff(function(q) { 
+            dim(q) <- dim(v)
+            objective.cov(x, q, w) }, v)
+        if (r == 1) {
+            g <- objective.gradient(x, v[, 1], w)
+            stopifnot(is.null(dim(g)), length(g) == 2)
+        } else {
+            g <- objective.gradient(x, v, w)
+            stopifnot(identical(dim(g), c(2L, r)))
+        }
+        equal(unlist(g), expected, 1e-6)
+    }
+})
+
+check("projected Hessian has the dimension of the feasible directions", {
+    ## No feasible direction: empty matrix
+    for (m in 2:4) {
+        x <- lapply(1:m, function(i) rbind(i * z))
+        stopifnot(identical(dim(hessian(x, mcca.cov(x))$projH[[1]]), c(0L, 0L)))
+    }
+    x <- list(rbind(z, u), rbind(2 * z))
+    stopifnot(identical(dim(hessian(x, mcca.cov(x))$projH[[1]]), c(1L, 1L)))
+    ## The dimension does not depend on the units of the datasets
+    for (m in 2:3) {
+        for (s in c(1, 1e-6, 1e-9, 1e-11)) {
+            x <- rep(list(rbind(z, u / 2)), m)
+            x[[1]] <- s * x[[1]]
+            if (m == 3) x[[2]] <- s * x[[2]]
+            fit <- mcca.cor(x)
+            stopifnot(nrow(hessian(x, fit)$projH[[1]]) == m)
+        }
+    }
+})
+
 check("truncated HOSVD of a matrix keeps the leading directions", {
     for (x in list(diag(c(-9, 5, 2, 1)), diag(c(9, 5, 2, 1)))) {
         for (ranks in list(c(1, 2), c(2, 1), c(1, 1))) {
@@ -220,6 +286,59 @@ check("truncated HOSVD of a matrix keeps the leading directions", {
         d <- svd(x)$d
         equal(sum((x - tnsr.mat.prod(h$core, h$factors))^2), sum(d[-(1:k)]^2))
     }
+})
+
+check("HOSVD of vectors, unbalanced, low-rank, and zero tensors", {
+    rebuild <- function(h) tnsr.mat.prod(h$core, h$factors)
+    orthonormal <- function(h) all(sapply(h$factors, function(f) 
+        max(abs(crossprod(f) - diag(ncol(f)))) < 1e-10))
+    ## An unfolding with fewer columns than rows
+    for (p in list(c(5, 2, 2), c(2, 9, 2))) {
+        x <- array(seq_len(prod(p)), p)
+        h <- hosvd(x)
+        equal(rebuild(h), x)
+        stopifnot(orthonormal(h), identical(dim(h$core), as.integer(p)))
+    }
+    ## Vectors: norm times unit vector, at all scales
+    for (x in list(1:5, array(1:5, 5L), numeric(3), array(0, 3L))) {
+        h <- hosvd(x)
+        equal(rebuild(h), x)
+        equal(sum(h$factors[[1]]^2), 1)
+    }
+    for (s in c(1, 2^550, 2^-600)) {
+        h <- hosvd(s * c(5, 12))
+        stopifnot(abs(h$core / s - 13) < 1e-10)
+        equal(h$factors[[1]], c(5, 12) / 13)
+    }
+    ## Exact rank-1 matrices at small and large scales
+    a <- outer(c(2, -1, 3), c(4, -2, 3, 1))
+    for (s in c(1, 1e-10, -2^-35, 1e150)) {
+        h <- hosvd(s * a, 1)
+        stopifnot(max(abs(rebuild(h) / s - a)) < 1e-10)
+    }
+    ## More columns than the rank of the matrix 
+    for (p in list(c(4, 5), c(5, 7))) {
+        x <- matrix(0, p[1], p[2])
+        x[1, 1] <- -3
+        h <- hosvd(x, 2)
+        equal(rebuild(h), x)
+        stopifnot(orthonormal(h), all(sapply(h$factors, ncol) == 2))
+    }
+    ## Zero matrices and tensors
+    for (p in list(c(3, 4), c(5, 4), c(3, 4, 5), c(6, 4, 5, 3))) {
+        for (r in 1:2) {
+            h <- hosvd(array(0, p), r)
+            stopifnot(all(is.finite(unlist(h))), all(rebuild(h) == 0), 
+                orthonormal(h), identical(dim(rebuild(h)), as.integer(p)))
+        }
+    }
+    ## Sequential truncation depends on the order of the modes
+    a <- array(0, c(2, 2, 2))
+    a[1, 1, 1] <- 6
+    a[1, 2, 2] <- 4
+    a[2, 2, 1] <- 5
+    equal(sqrt(sum(rebuild(hosvd(a, 1))^2)), 6)
+    equal(sqrt(sum(rebuild(hosvd(aperm(a, c(2, 1, 3)), 1))^2)), 5)
 })
 
 cat(length(checks) - length(failures), "of", length(checks), 
