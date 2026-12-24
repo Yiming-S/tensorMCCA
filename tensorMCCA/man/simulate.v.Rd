@@ -62,7 +62,7 @@ representing a rank-1 tensor.
 
 
 \seealso{
-\code{\link{simulate.factor.model}}
+\code{\link{simulate.factor.model.cov}}
 }
 
 \examples{

@@ -26,8 +26,14 @@ if (r == 1) ortho == "none"
 if (length(scale) < m) scale <- rep(scale, m)
 ortho.mode <- NULL
 if (is.numeric(ortho)) {
+	if (!(length(ortho) %in% c(1, m)) || any(ortho != round(ortho)))
+		stop("If numeric, 'ortho' must be a single integer or a vector of ", 
+			"integers with one entry for each element of 'p'.")
 	ortho <- rep_len(as.integer(ortho), m)
-	stopifnot(all(ortho > 0))
+	invalid <- which(ortho < 1 | ortho > d)
+	if (length(invalid) > 0)
+		stop("Invalid mode in 'ortho' for dataset ", invalid[1], 
+			": it must be an integer between 1 and ", d[invalid[1]], ".")
 } else {
 	ortho <- match.arg(ortho)
 	if (ortho %in% c("cyclical", "random")) {
@@ -87,7 +93,7 @@ for (i in 1:m) {
 			NULL
 		}
 		for (k in 1:d[i]) {
-			vik <- randvec(p[[i]][k], r)
+			vik <- matrix(randvec(p[[i]][k], r), ncol = r)
 			if (k %in% kk) {
 				if (r > p[[i]][k]) stop(err)
 				vik <- qr.Q(qr(vik))
@@ -125,6 +131,24 @@ stopifnot(r >= 0)
 r <- as.integer(r)
 if (is.character(ortho.v)) ortho.v <- match.arg(ortho.v)
 
+## Eigenvalue decomposition of a covariance matrix, which must be symmetric
+## and positive semidefinite up to rounding errors. Eigenvalues within 
+## rounding errors of zero are set to zero.
+eigen.cov <- function(S, name) {
+	if (!is.numeric(S) || any(!is.finite(S)))
+		stop("The covariance matrices in '", name, "' must be numeric ",
+			"and finite.")
+	if (max(abs(S - t(S))) > 1e-10 * max(abs(S)))
+		stop("The covariance matrices in '", name, "' must be symmetric.")
+	eig <- eigen(S, TRUE)
+	eigtol <- 1e-10 * max(abs(eig$values))
+	if (any(eig$values < -eigtol)) 
+		stop("The covariance matrices in '", name, "' must be positive ", 
+			"semidefinite.")
+	eig$values[eig$values <= eigtol] <- 0
+	eig
+}
+
 ## Preprocess score covariance
 if (is.null(score.cov)) score.cov <- 1
 SIGMA <- score.cov
@@ -133,14 +157,19 @@ if (is.vector(SIGMA) && is.numeric(SIGMA)) {
 	stopifnot(all(SIGMA >= 0))
 } else if (is.list(SIGMA)) {
 	SIGMA <- rep_len(SIGMA, r)
-	for (l in 1:r) {
+	for (l in seq_len(r)) {
 		if (!is.matrix(SIGMA[[l]])) 
 			SIGMA[[l]] <- as.matrix(SIGMA[[l]])
 		stopifnot(all(dim(SIGMA[[l]]) == m))	
 	}	
-	SIGMA <- array(unlist(SIGMA), c(m, m, r))
+	SIGMA <- array(as.numeric(unlist(SIGMA)), c(m, m, r))
+} else {
+	## Matrix (single component) or array with one matrix per component
+	if (is.matrix(SIGMA) && r == 1) dim(SIGMA) <- c(dim(SIGMA), 1L)
+	if (!is.numeric(SIGMA) || !identical(dim(SIGMA), c(m, m, r)))
+		stop("If 'score.cov' is an array, its dimensions must be ", 
+			"(m,m,r) with m the length of 'p'.")
 }
-# stopifnot(is.numeric(SIGMA) || identical(dim(SIGMA), c(m,m,r)))
 
 ## Preprocess noise covariance
 if (is.null(noise.cov)) noise.cov <- 1
@@ -172,8 +201,7 @@ if (r == 0) {
 } else {
 	score <- array(0, dim = c(n, m, r))
 	for (l in 1:r) {
-		eig <- eigen(SIGMA[,,l], TRUE)
-		stopifnot(all(eig$values >= -(1e-14)))
+		eig <- eigen.cov(matrix(SIGMA[,,l], m, m), "score.cov")
 		k <- sum(eig$values > 0)
 		if (k == 0) next
 		score[,,l] <- matrix(rnorm(n*k), n, k) %*% 
@@ -196,8 +224,7 @@ for (i in 1:m) {
 	if (is.numeric(PSI)) {
 		noise <- rnorm(pp[i] * n, sd = sqrt(PSI[i]))	
 	} else {		
-		eig <- eigen(PSI[[i]], TRUE)
-		stopifnot(all(eig$values >= -(1e-14)))
+		eig <- eigen.cov(PSI[[i]], "noise.cov")
 		k <- sum(eig$values > 0)
 		noise <- if (k == 0) {
 			numeric(pp[i] * n) 
@@ -256,6 +283,7 @@ score.var <- rep_len(score.var, r)
 score.var <- sort(score.var, decreasing = TRUE)
 
 ## Preprocess data covariance
+if (is.null(x.cov)) x.cov <- 1
 if (is.numeric(x.cov)) {
 	if (any(x.cov < 0)) 
 		stop("If 'x.cov' is a numeric vector, its entries ",
@@ -265,18 +293,27 @@ if (is.numeric(x.cov)) {
 	err <- paste("If 'x.cov' is specified as a list, ",
 		"it must have the same length as 'p' and contain ",
 		"square matrices whose dimensions match 'p'.")
-	test <- logical(4)
-	test["length"] <- all(length(x.cov == m))
-	test["type"] <- all(sapply(x.cov, is.matrix))
-	dims <- sapply(x.cov, dim)
-	test["dim"] <- all(dims[1,] == dims[2,])
-	test["size"] <- all(dims[1,] == pp)
-	if (!all(test)) stop(err)
+	if (length(x.cov) != m || !all(sapply(x.cov, is.matrix))) stop(err)
+	for (i in 1:m) 
+		if (!all(dim(x.cov[[i]]) == pp[i])) stop(err)
+} else {
+	stop("'x.cov' must be a numeric vector or a list of matrices.")
 }
 
-## Calculate square root covariance matrices
-if (is.list(x.cov))
-	sqrt.x.cov <- lapply(x.cov, chol)
+## Calculate square root covariance matrices (symmetric square roots)
+if (is.list(x.cov)) {
+	sqrt.x.cov <- vector("list", m)
+	for (i in 1:m) {
+		S <- x.cov[[i]]
+		if (any(!is.finite(S)) || max(abs(S - t(S))) > 1e-10 * max(abs(S)))
+			stop("The matrices in 'x.cov' must be finite and symmetric.")
+		eig <- eigen(S, TRUE)
+		if (any(eig$values < -1e-10 * max(abs(eig$values))))
+			stop("The matrices in 'x.cov' must be positive semidefinite.")
+		sqrt.x.cov[[i]] <- eig$vectors %*% 
+			(sqrt(pmax(eig$values, 0)) * t(eig$vectors))
+	}
+}
 
 ## Generate factor loadings
 if (r == 0) {
@@ -301,14 +338,14 @@ for (i in 1:m) {
 	xx <- matrix(rnorm(n*pp[i]), pp[i], n)
 	if (r > 0) {
 		vi <- sapply(v[i,], outer.prod.nodim)
-		vvi <- if (ortho.v == "none") qr.Q(qr(vi)) else vi
+		vvi <- if (identical(ortho.v, "none")) qr.Q(qr(vi)) else vi
 		xx <- xx - vvi %*% crossprod(vvi, xx)
 		xx <- xx + tcrossprod(vi, score[,i,])
 	}
 	if (is.numeric(x.cov)) {
 		x[[i]] <- sqrt(x.cov[i]) * xx
 	} else if (is.list(x.cov)) {
-		x[[i]] <- crossprod(sqrt.x.cov, xx)
+		x[[i]] <- sqrt.x.cov[[i]] %*% xx
 	}
 	dim(x[[i]]) <- c(p[[i]], n)
 }
@@ -319,8 +356,10 @@ if (center) {
 		xbar <- rowMeans(x[[i]], dims = d[i])
 		x[[i]] <- sweep(x[[i]], 1:d[i], xbar)
 	}
-	sbar <- colMeans(score)
-	score <- sweep(score, 2:3, sbar)
+	if (r > 0) {
+		sbar <- colMeans(score)
+		score <- sweep(score, 2:3, sbar)
+	}
 }
 
 list(x = x, v = v, score = score)
