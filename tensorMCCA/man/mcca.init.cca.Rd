@@ -52,5 +52,22 @@ Degras, Shen, and Chu (2022). Tensor Multiple Canonical Correlation Analysis.
 }
 
 \examples{
-}
+## Three datasets measured on the same 30 individuals
+set.seed(1)
+x <- list(array(rnorm(180), c(2,3,30)), array(rnorm(240), c(4,2,30)), 
+	matrix(rnorm(150), 5, 30))
 
+## Starting point for covariance-based TMCCA: 
+## one list of canonical vectors for each dataset 
+v0 <- mcca.init.cca(x)
+str(v0)
+objective.cov(x, v0) 
+
+## Use it to start the optimization 
+fit <- mcca.cov(x, init = v0)
+fit$objective # larger than at the starting point
+
+## Starting point for correlation-based TMCCA
+v0 <- mcca.init.cca(x, objective = "cor")
+objective.cor(x, v0)
+}
