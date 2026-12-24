@@ -17,22 +17,23 @@ mcca.cor(x, r = 1L, w = 1, ortho = c("score", "weight"),
 \item{r}{integer number of sets of canonical components to calculate.}
 \item{w}{weight matrix for pairs of datasets. Can be specified as a single number (recycled) or as a square matrix with numbers of rows and columns equal to the length of \code{x}.}
 \item{ortho}{character specifying whether orthogonality constraints for higher-order canonical components apply to canonical scores (\code{score}) or canonical tensors (\code{weight}).}
+\item{optim}{character: optimization method, either block coordinate ascent (\code{bca}) or gradient-based with retraction by scaling (\code{grad.scale}).}
 \item{init}{character describing the initialization method or list of starting points for the optimization.}
 \item{maxit}{maximum number of algorithm iterations.}
 \item{tol}{numerical (relative and absolute) tolerance for algorithm convergence.}
 \item{sweep}{sweeping pattern in BCA optimization.}
-\item{control}{optional list of arguments for initialization and orthogonality constraints.}
+\item{control}{optional list of arguments for initialization and orthogonality constraints. If \code{ortho = "weight"}, the sublist \code{control$ortho} specifies the modes in which the canonical tensors of a dataset are orthogonal to each other, as described in \code{\link{mcca.cov}}.}
 \item{verbose}{logical: display algorithm progress?}
 }
 
 \details{
-The arrays in \code{x} may have different numbers of dimensions. For example, \code{x} may contain a 2D matrix, a 3D array, and 4D array. The last dimension of these arrays represents the measured individuals or objects, which are the same for all data arrays. Therefore this dimension must be the same in all arrays: \code{tail(dim(x[[1]],1))},  \code{tail(dim(x[[2]],1))}, ..., \code{tail(dim(x[[length(x)]]),1)} should all be equal. 
+The arrays in \code{x} may have different numbers of dimensions. For example, \code{x} may contain a 2D matrix, a 3D array, and 4D array. The last dimension of these arrays represents the measured individuals or objects, which are the same for all data arrays. Therefore this dimension must be the same in all arrays: \code{tail(dim(x[[1]]),1)},  \code{tail(dim(x[[2]]),1)}, ..., \code{tail(dim(x[[length(x)]]),1)} should all be equal. 
 The arrays in \code{x} are automatically centered along the last dimension prior to optimization. 
 
 If the required number \code{r} of sets of canonical components to calculate is too large,   
 it will be reduced before the optimization to the largest theoretical number of possible sets of nonzero canonical components. This theoretical number depends on the data dimensions and the orthogonality constraints. During the optimization, the algorithm stops when the canonical tensors obtained at the end of a stage yield a null objective value. Only solutions associated to positive objective values are retained. 
 
-The objective weight matrix \code{w} must contain only nonnegative values (with at least one positive). It will be made symmetric and scaled so its elements add up to 1.
+The objective weight matrix \code{w} must contain only nonnegative values (with at least one positive). It is made symmetric but it is not rescaled. A single number is used for all pairs of datasets, including the pairs made of a dataset and itself. In particular, with the default \code{w = 1}, the objective value of each canonical component includes the correlations of the scores of each dataset with themselves, which are equal to 1. To only count the pairs of distinct datasets, as in the default of \code{\link{mcca.cov}}, use \code{w = 1 - diag(length(x))}.
 
 The argument \code{ortho} specifies the type of orthogonality constraints used to estimate higher-order canonical components (\eqn{2,...,r}). Details on these constraints can be found in the reference below. 
 The constraints are enforced implicitly by deflating the data arrays after each optimization stage, which leads to better starting points for the optimization. They are also accounted for explicitly during the optimization if necessary (when deflation alone does not produce an equivalent problem).  
@@ -57,12 +58,12 @@ or a list directly providing starting points for the optimization. In the former
 \value{
 A LIST with components
 \describe{
-\item{\code{v}}{list of canonical tensors with dimensions \eqn{m}-by-\eqn{r} (dataset x component)}
+\item{\code{v}}{canonical tensors: matrix of lists with dimensions \eqn{m}-by-\eqn{r} (dataset x component). \code{v[[i,l]]} is a list that contains the vectors whose outer product forms the canonical tensor of the \eqn{i}th dataset for the \eqn{l}th canonical component.}
 \item{\code{block.score}}{canonical scores: array of dimensions individuals x datasets x canonical components}
 \item{\code{global.score}}{average of the canonical scores across datasets: matrix of dimensions individuals x canonical components}
 \item{\code{objective}}{objective values (sum of correlations) for each canonical component (vector of length \code{r})}
 \item{\code{iters}}{number of algorithm iterations for each canonical component (length \code{r})}
-\item{\code{input}}{list of input arguments}
+\item{\code{call.args}}{list of the arguments of the call (all but \code{x}) and of related quantities such as the orthogonality constraints. It is used by the functions that take the fit as argument: \code{\link{permutation.test}}, \code{\link{mcca.boot}}, \code{\link{kkt}}, and \code{\link{hessian}}.}
 }
 }
 
@@ -81,8 +82,8 @@ D. Degras, Y. Shen, X. Chu (2022). Multiple canonical correlation analysis for m
 m <- 3 
 n <- 100 
 r <- 4 
-dimx <- list(c(10,n), c(5,10,n), c(6,8,10,n)) 
-sim <- simulate.factor.model(dimx, r, score.cov = r:1, noise.cov = .5, ortho.v = 1)
+p <- list(10, c(5,10), c(6,8,10)) # data dimensions (without cases)
+sim <- simulate.factor.model.cov(n, p, r, score.cov = r:1, noise.cov = .5, ortho.v = 1)
 x <- sim$x
 
 fit <- mcca.cor(x, r)
