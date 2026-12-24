@@ -17,36 +17,24 @@ if (is.null(r)) {
 	r <- pmin(r, p)
 }
 
-## Trivial cases 
+## Case of a vector: unit vector and Euclidean norm, 
+## calculated without overflow or underflow
 if (d == 1L) {
-	nrm <- sqrt(sum(x^2))
-	if (nrm == 0) {
-		return(list(factors = list(rep.int(1/sqrt(p), p)), 
-			core = 0))
+	s <- max(abs(x))
+	if (s == 0) {
+		u <- rep.int(1/sqrt(p), p)
+		nrm <- 0
 	} else {
-		return(list(factors = list(x/nrm), core = nrm))
+		u <- as.numeric(x) / s
+		nrm <- sqrt(sum(u^2))
+		u <- u / nrm
+		nrm <- nrm * s
 	}
-}
-if (d == 2L) {
-	RSpectra.flag <- (max(r) < min(p))
-	svdx <- if (RSpectra.flag) {
-		tryCatch(svds(x, max(r), max(r), max(r)), 
-			error = function(e) NULL)	
-	} else NULL
-	if (is.null(svdx)) {
-		svdx <- svd(x, r[1], r[2])
-	} else {
-		## The singular values are not always returned in decreasing order
-		o <- order(svdx$d, decreasing = TRUE)
-		svdx$d <- svdx$d[o]
-		svdx$u <- svdx$u[, o[1:r[1]], drop = FALSE]
-		svdx$v <- svdx$v[, o[1:r[2]], drop = FALSE]
-	}
-	return(list(factors = list(svdx$u, svdx$v), 
-		core = diag(svdx$d, r[1], r[2])))
+	return(list(factors = list(matrix(u, p, 1L)), core = array(nrm, 1L)))
 }
 
-## Outputs
+## Sequentially truncated HOSVD: for each mode in turn, the core tensor 
+## is projected on the leading left singular vectors of its unfolding
 core <- x
 u <- vector("list", d)
 
@@ -60,17 +48,11 @@ for (k in 1:d) {
 	dimc <- dim(core)
 	dim(core) <- c(p[k], prod(dimc[-1]))
 	
-	## SVD
-	RSpectra.flag <- all(dim(core) > max(2, r[k]))
-	svdk <- if (RSpectra.flag) {
-		tryCatch(svds(core, r[k]), error = function(e) NULL)
-	} else NULL
-	if (is.null(svdk))
-		svdk <- svd(core, nu = r[k], nv = r[k]) 
-	u[[k]] <- svdk$u
+	## Leading left singular vectors
+	u[[k]] <- left.singular.vectors(core, r[k])
 	
-	## Reshape and permute core
-	core <- svdk$d[1:(r[k])] * t(svdk$v)
+	## Project, reshape, and permute core
+	core <- crossprod(u[[k]], core)
 	dim(core) <- c(r[k], dimc[-1])
 	if (k > 1) core <- aperm(core, perm)	
 }	
@@ -79,4 +61,42 @@ list(factors = u, core = core)
 	
 }
 
+
+
+
+#############################################
+# Internal function to calculate the leading 
+# left singular vectors of a matrix
+#############################################
+
+# Returns a matrix with 'k' orthonormal columns (k <= nrow(x)). If k exceeds 
+# the rank of x, the extra columns complete the first ones to an orthonormal 
+# set. The iterative algorithm of RSpectra is used for large matrices and 
+# its result is checked; the LAPACK algorithm is used in all other cases. 
+
+left.singular.vectors <- function(x, k)
+{
+p <- nrow(x)
+s <- max(abs(x))
+## Zero matrix: all orthonormal sets are solutions
+if (s == 0) return(diag(1, p, k))
+## Singular vectors do not depend on the scale of the matrix
+x <- x / s 
+u <- NULL
+if (k < min(dim(x)) && min(dim(x)) >= 3) {
+	u <- tryCatch({
+		svdx <- svds(x, k, nu = k, nv = 0)
+		o <- order(svdx$d, decreasing = TRUE)
+		ux <- svdx$u[, o, drop = FALSE]
+		valid <- all(is.finite(ux)) && all(is.finite(svdx$d)) && 
+			max(abs(crossprod(ux) - diag(k))) < 1e-8 && 
+			max(abs(sqrt(colSums(crossprod(x, ux)^2)) - svdx$d[o])) < 
+				1e-8 * max(svdx$d)
+		if (valid) ux else NULL
+	}, error = function(e) NULL, warning = function(w) NULL)
+}
+if (is.null(u)) 
+	u <- svd(x, nu = k, nv = 0)$u
+u
+}
 
