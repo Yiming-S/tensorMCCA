@@ -16,6 +16,7 @@ stopifnot(l10n_info()[["UTF-8"]])
 INK <- "#141414"; GROUND <- "#E44A2F"; GRAY <- "#A9A9A2"
 REPO <- "https://github.com/Yiming-S/tensorMCCA"
 PYTHON <- "https://yiming-s.github.io/tensorMCCA-py/"
+SITE <- "https://yiming-s.github.io/tensorMCCA/"
 read <- function(file) paste(readLines(file, encoding = "UTF-8", warn = FALSE), collapse = "\n")
 write.page <- function(text, file) {
 	stopifnot(validUTF8(text), !grepl("<[0-9a-f]{2}><[0-9a-f]{2}>", text)) # no escaped bytes
@@ -183,7 +184,10 @@ expand <- function(text) {
 	replace.all(text, "\\{\\{M:.*?\\}\\}(?!\\})", function(m) tex(substr(m, 5, nchar(m) - 2), TRUE))
 }
 
-page <- function(title, description, body, script) paste0('<!DOCTYPE html>
+## Address of a file with a mark of its content, so that browsers do not show an old copy
+versioned <- function(file) paste0(file, "?v=", substr(tools::md5sum(file.path("docs", file)), 1, 8))
+
+page <- function(file, title, description, body, scripts) paste0('<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -191,14 +195,24 @@ page <- function(title, description, body, script) paste0('<!DOCTYPE html>
 <title>', title, '</title>
 <meta name="description" content="', description, '">
 <meta name="author" content="David Degras-Valabregue, Yiming Shen">
+<meta property="og:type" content="website">
+<meta property="og:title" content="', title, '">
+<meta property="og:description" content="', description, '">
+<meta property="og:url" content="', SITE, file, '">
+<meta property="og:image" content="', SITE, 'share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="tensorMCCA, by David Degras-Valabregue and Yiming Shen">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/heros-bold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 32 32\'%3E%3Crect width=\'32\' height=\'32\' fill=\'%23E44A2F\'/%3E%3Ccircle cx=\'10\' cy=\'10\' r=\'6\'/%3E%3Ccircle cx=\'23\' cy=\'23\' r=\'6\'/%3E%3Ccircle cx=\'23\' cy=\'10\' r=\'4\' fill=\'%23fff\'/%3E%3Ccircle cx=\'10\' cy=\'23\' r=\'4\' fill=\'%23fff\'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="', versioned("style.css"), '">
 </head>
 <body>
 ', body, '
 <footer class="wrap"><div>', if (!grepl('class="by"', body, fixed = TRUE)) # the cover of the introduction already names the authors
 	'<span>David Degras-Valabregue and Yiming Shen, UMass Boston</span>', '<span>GPL-3</span><a href="', PYTHON, '">Python version</a><a href="', REPO, '">Source code</a></div></footer>
-<script src="', script, '"></script>
+', paste0('<script src="', versioned(scripts), '"></script>', collapse = "\n"), '
 </body>
 </html>')
 
@@ -216,9 +230,13 @@ cover.data <- function() {
 	fit <- mcca.cov(x, r = 1)
 	vec <- function(z) paste0("[", paste(round(z / max(abs(z)), 3), collapse = ","), "]")
 	v <- sapply(1:3, function(i) paste0("[", paste(sapply(fit$v[[i, 1]], vec), collapse = ","), "]"))
-	score <- apply(fit$block.score[, , 1], 2, function(z) round(z / max(abs(z)), 3))
+	raw <- fit$block.score[, , 1]; score <- apply(raw, 2, function(z) z / max(abs(z)))
+	## the individual shown first, its data in the second dataset, and its score
+	k <- which.max(apply(score, 1, min)); xk <- x[[2]][, , k] - rowMeans(x[[2]], dims = 2)
+	stopifnot(all.equal(sum(xk * outer.prod(fit$v[[2, 1]])), raw[k, 2])); score <- round(score, 3)
 	paste0('{"v":[', paste(v, collapse = ","), '],"s":[', paste(apply(score, 1, function(z) 
-		paste0("[", paste(z, collapse = ","), "]")), collapse = ","), "]}")
+		paste0("[", paste(z, collapse = ","), "]")), collapse = ","), '],"k":', k - 1, ',"x":[', 
+		paste(apply(round(xk / max(abs(xk)), 2), 1, function(z) paste0("[", paste(z, collapse = ","), "]")), collapse = ","), '],"z":', round(raw[k, 2], 2), "}")
 }
 
 build.guide <- function(text) {
@@ -255,7 +273,7 @@ build.guide <- function(text) {
 dir.create("docs/figures", recursive = TRUE, showWarnings = FALSE)
 introduction <- sub("{{field}}", cover.data(), expand(read("site/introduction.html")), fixed = TRUE)
 guide <- build.guide(expand(read("site/guide.html")))
-write.page(page("tensorMCCA", "Multiple canonical correlation analysis for tensor data, in R.", introduction, "field.js"), "docs/index.html")
-write.page(page("Guide | tensorMCCA", "How to use tensorMCCA: arrange the data, fit, choose the number of components, read the weights, get confidence intervals.", 
+write.page(page("", "tensorMCCA", "Multiple canonical correlation analysis for tensor data, in R.", introduction, c("field.js", "works.js")), "docs/index.html")
+write.page(page("guide.html", "Guide | tensorMCCA", "How to use tensorMCCA: arrange the data, fit, choose the number of components, read the weights, get confidence intervals.", 
 	guide, "guide.js"), "docs/guide.html")
 cat("built index.html, guide.html and", length(figures), "figures\n")
