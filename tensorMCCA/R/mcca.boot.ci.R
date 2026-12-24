@@ -21,9 +21,10 @@ target <- names(object$original)
 out <- list()
 nboot <- length(object$bootstrap)
 if (nboot == 0L) stop("At least one bootstrap replicate is required.")
-# Corrected correlations between global scores can be unavailable (NA).
+# Correlations can be undefined (NA or NaN): see function 'build.cor.ci'.
+cor.targets <- c("block.score.cor", "global.score.cor", "noise.cor")
 not.finite <- function(values, name) {
-    if (name == "global.score.cor") values <- values[!is.na(values) | is.nan(values)]
+    if (name %in% cor.targets) values <- values[!is.na(values)]
     any(!is.finite(values))
 }
 for (name in target) {
@@ -57,6 +58,22 @@ for (b in seq_len(nboot)) {
 restore.cor.ci <- function(ci) {
     result <- lapply(ci, vec2cor)
     for (name in intersect(c("bias", "se"), names(result))) diag(result[[name]]) <- 0
+    result
+}
+
+# Intervals for correlations. If some of them are undefined in the original
+# sample or in some replicates, the attribute "nvalid" gives the number of
+# replicates used for each correlation.
+incomplete <- character()
+cor.ci <- function(bootmat, stat, name) {
+    ci <- build.cor.ci(bootmat, stat, level, type)
+    result <- restore.cor.ci(ci$ci)
+    if (any(ci$nvalid < nboot)) {
+        nvalid <- vec2cor(ci$nvalid)
+        diag(nvalid) <- nboot
+        attr(result, "nvalid") <- nvalid
+        incomplete <<- c(incomplete, name)
+    }
     result
 }
 
@@ -122,32 +139,12 @@ if ("block.score.cor" %in% target) {
 		bootmat <- sapply(object$bootstrap, 
 			function(obj) obj$block.score.cor[,l])
 		stat <- object$original$block.score.cor[,l]
-		ci <- build.ci(bootmat, stat, level, type)	
-		out$block.score.cor[[l]] <- restore.cor.ci(ci)
+		out$block.score.cor[[l]] <- cor.ci(bootmat, stat, "block.score.cor")
 	}	
 	bootmat <- lapply(object$bootstrap, "[[", "global.score.cor")
 	bootmat <- matrix(unlist(bootmat), ncol = nboot)
 	stat <- object$original$global.score.cor
-	## Only use the replicates where the corrected correlations are available
-	valid <- (colSums(is.na(bootmat)) == 0)
-	if (anyNA(stat) || !any(valid)) {
-		ci <- build.ci(matrix(0, length(stat), 1), numeric(length(stat)), 
-			level, type)
-		ci <- lapply(ci, function(x) x + NA_real_)
-	} else {
-		ci <- build.ci(bootmat[, valid, drop = FALSE], stat, level, type)
-	}
-	out$global.score.cor <- restore.cor.ci(ci)
-	if (anyNA(stat)) {
-		warning("The corrected correlations between global scores are not ", 
-			"available for the original sample: no interval is calculated.")
-	} else if (!all(valid)) {
-		warning("The corrected correlations between global scores are not ", 
-			"available for ", sum(!valid), " of ", nboot, " bootstrap ", 
-			"replicates. Their intervals are based on the other replicates.")
-	}
-	if (anyNA(stat) || !all(valid))
-		attr(out$global.score.cor, "nvalid") <- sum(valid)
+	out$global.score.cor <- cor.ci(bootmat, stat, "global.score.cor")
 }
 
 if ("noise.cov" %in% target) {
@@ -174,13 +171,72 @@ if ("noise.cor" %in% target) {
 		if(!is.matrix(bootmat)) 
 			bootmat <- matrix(bootmat, ncol = nboot)
 		stat <- object$original$noise.cor[[i]]
-		ci <- build.ci(bootmat, stat, level, type)
-		out$noise.cor[[i]] <- restore.cor.ci(ci)
+		out$noise.cor[[i]] <- cor.ci(bootmat, stat, "noise.cor")
 	}	
 }
 
+if (length(incomplete) > 0) 
+	warning("Some correlations are undefined in the original sample or in ", 
+		"some bootstrap replicates (", paste(unique(incomplete), 
+		collapse = ", "), "). The statistics of each correlation are ", 
+		"calculated from the replicates where it is defined, whose number ", 
+		"is given by the attribute \"nvalid\". They are NA if the ", 
+		"correlation is undefined in the original sample or in all replicates.")
+
 out
 
+}
+
+
+
+
+###################################	
+# Helper function to build CIs 
+# for correlations 
+###################################
+
+# A correlation can be undefined (NA or NaN) in the original sample or in some 
+# bootstrap replicates, e.g. if a score or a feature is constant, if an 
+# estimated noise variance is not positive, or if a corrected covariance 
+# matrix is not positive semidefinite. The statistics of each correlation are  
+# calculated from the replicates where it is defined. They are NA if it is 
+# undefined in the original sample or in all replicates. 
+
+build.cor.ci <- function(bootmat, stat, level, type)
+{
+stat <- as.numeric(stat)
+len <- length(stat)
+if (len == 0L) 
+	return(list(ci = build.ci(bootmat, stat, level, type), nvalid = integer(0)))
+if (!is.matrix(bootmat)) 
+	bootmat <- matrix(bootmat, nrow = len)
+nboot <- ncol(bootmat)
+defined <- is.finite(bootmat)
+nvalid <- ifelse(is.finite(stat), rowSums(defined), 0)
+complete <- (nvalid == nboot)
+if (all(complete)) 
+	return(list(ci = build.ci(bootmat, stat, level, type), nvalid = nvalid))
+
+## Start from missing values and fill in what can be calculated
+ci <- build.ci(matrix(0, len, 1L), numeric(len), level, type)
+ci <- lapply(ci, function(x) x + NA_real_)
+fill <- function(ci, idx, part) {
+	for (name in names(part)) {
+		if (is.matrix(ci[[name]])) { 
+			ci[[name]][idx,] <- part[[name]] 
+		} else { 
+			ci[[name]][idx] <- part[[name]] 
+		}
+	}
+	ci
+}
+if (any(complete)) 
+	ci <- fill(ci, complete, build.ci(bootmat[complete,, drop = FALSE], 
+		stat[complete], level, type))
+for (k in which(!complete & nvalid > 0)) 
+	ci <- fill(ci, k, build.ci(bootmat[k, defined[k,], drop = FALSE], 
+		stat[k], level, type))
+list(ci = ci, nvalid = nvalid)
 }
 
 

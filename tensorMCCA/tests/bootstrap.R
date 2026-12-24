@@ -342,6 +342,49 @@ check("corrected correlations of global scores can be unavailable", {
     equal(f(z$fit, "cor", TRUE)$global.score.cor, both$global.score.cor)
 })
 
+check("numeric vectors are datasets with a single feature", {
+    a <- c(-1, 1, -1, 1, 2, -2)
+    b <- c(-1, -1, 1, 1, 0, 0)
+    for (vec in list(list(a + 2 * b, rbind(2 * a + b, b)),
+                     list(rbind(2 * a + b, b), a + 2 * b))) {
+        mat <- lapply(vec, function(y) if (is.vector(y)) rbind(y) else y)
+        fv <- mcca.cov(vec, init = "svd")
+        fm <- mcca.cov(mat, init = "svd")
+        for (resample in c("data", "residuals")) {
+            set.seed(4)
+            bv <- mcca.boot(vec, fv, c("v", "score.cov", "noise.cov"),
+                            resample = resample, nboot = 3, parallel = FALSE)
+            set.seed(4)
+            bm <- mcca.boot(mat, fm, c("v", "score.cov", "noise.cov"),
+                            resample = resample, nboot = 3, parallel = FALSE)
+            equal(unlist(bv), unlist(bm))
+        }
+    }
+})
+
+check("corrected score covariance is accurate for datasets of different scales", {
+    a <- c(-1, 1, -1, 1)
+    b <- c(-1, -1, 1, 1)
+    f <- get("calculate.score.cov", ns)
+    for (copies in 1:2) {
+        y <- rbind(3 * rep(a, copies), rep(b, copies))
+        n <- ncol(y)
+        truth <- diag(c(9, 1)) * n / (n-1)
+        for (s in c(1, 2^30, 2^54, 2^60)) {
+            x <- list(s * y, y)
+            fit <- mcca.cov(x, r = 2, w = 1 - diag(2), ortho = "weight")
+            stopifnot(max(abs(f(fit, "cov", TRUE)$global.score.cov / s - truth)) < 1e-6)
+        }
+    }
+    ## Three datasets: average over pairs of distinct datasets
+    x <- lapply(c(2^62, 1, 1), function(s) s * rbind(3 * a, b))
+    fit <- mcca.cov(x, r = 2, ortho = "weight")
+    expected <- matrix(0, 2, 2)
+    for (i in 1:3) for (j in 1:3) if (i != j)
+        expected <- expected + cov(fit$block.score[,i,], fit$block.score[,j,]) / 6
+    equal(f(fit, "cov", TRUE)$global.score.cov, expected)
+})
+
 check("pass and remove preserve their error-handling contracts", {
     z <- fixture()
     for (policy in c("pass", "remove")) {

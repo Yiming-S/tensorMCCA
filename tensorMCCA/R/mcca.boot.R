@@ -31,6 +31,12 @@ if (parallel) {
 			"'doParallel', before running 'mcca.boot'.")
 }
 
+## Numeric vectors are datasets with a single feature
+for (i in seq_along(x)) {
+	if (is.vector(x[[i]]) && !is.list(x[[i]])) 
+		dim(x[[i]]) <- c(1L, length(x[[i]]))
+}
+
 ## Data dimensions
 m <- length(x)
 dimx <- lapply(x, dim)
@@ -137,17 +143,26 @@ n <- dims[1]
 m <- dims[2]
 r <- dims[3]
 global.score <- object$global.score
+## Covariance matrix of the global scores corrected for the noise in the 
+## block scores: average of the covariance matrices between the scores of 
+## distinct datasets. This is equal to (m cov(global scores) - mean of the 
+## covariance matrices of block scores) / (m - 1), without the loss of 
+## accuracy of the subtraction when datasets have very different scales. 
+cross.score.cov <- function() {
+	out <- matrix(0, r, r)
+	for (i in 1:m) {
+		for (j in (1:m)[-i]) 
+			out <- out + cov(matrix(block.score[,i,], n, r), 
+				matrix(block.score[,j,], n, r))
+	}
+	(out + t(out)) / (2 * m * (m-1))
+}
 if ("cov" %in% type) {	
 	block.score.cov <- 
 		array(apply(block.score, 3, cov), dim = c(m, m, r))
 	out$block.score.cov <- block.score.cov
-	if (unbiased) {
-		adjust <- Reduce("+", lapply(seq_len(m), function(i)
-			stats::cov(matrix(block.score[,i,], n, r)))) / m
-		global.score.cov <- (m * cov(global.score) - adjust) / (m-1)
-	} else {
-		global.score.cov <- cov(global.score)
-	}
+	global.score.cov <- if (unbiased) {
+		cross.score.cov() } else cov(global.score)
 	out$global.score.cov <- global.score.cov
 	if (!matrix.out) {
 		idx <- which(lower.tri(matrix(0, m, m), TRUE))
@@ -166,13 +181,8 @@ if ("cor" %in% type) {
 	} else {
 		out$block.score.cor <- 
 			array(apply(block.score, 3, cor), dim = c(m, m, r))
-		if (unbiased) {
-			adjust <- Reduce("+", lapply(seq_len(m), function(i)
-				stats::cov(matrix(block.score[,i,], n, r)))) / m
-			out$global.score.cor <- cov2cor.psd(m * cov(global.score) - adjust)
-		} else {
-			out$global.score.cor <- cor(global.score)
-		} 
+		out$global.score.cor <- if (unbiased) {
+			cov2cor.psd(cross.score.cov()) } else cor(global.score)
 	}
 	if (!matrix.out) {
 		idx <- which(lower.tri(matrix(0, m, m)))
